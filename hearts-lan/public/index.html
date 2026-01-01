@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hearts LAN</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="login-screen">
+        <div class="login-box">
+            <h1>Hearts LAN</h1>
+            <div class="auth-tabs">
+                <button id="tab-login" class="active">Login</button>
+                <button id="tab-register">Register</button>
+            </div>
+            <div id="auth-form">
+                <input type="text" id="username" placeholder="Username" maxlength="15">
+                <input type="password" id="password" placeholder="Password">
+                <button id="auth-btn">Login</button>
+            </div>
+            <p id="status-msg"></p>
+        </div>
+    </div>
+
+    <!-- Lobby Screen -->
+    <div id="lobby-screen" class="hidden">
+        <div class="lobby-header">
+            <h2>Game Lobby</h2>
+            <div class="lobby-controls">
+                <button id="show-profile-btn">My Profile</button>
+                <button id="logout-btn">Logout</button>
+            </div>
+        </div>
+        <div class="lobby-content">
+            <div class="room-list-container">
+                <h3>Available Rooms</h3>
+                <ul id="room-list"></ul>
+                <div class="create-room">
+                    <input type="text" id="new-room-name" placeholder="Room Name">
+                    <button id="create-room-btn">Create Room</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Profile Modal -->
+    <div id="profile-modal" class="hidden">
+        <div class="modal-content large">
+            <h2>My Profile</h2>
+            <div id="profile-stats"></div>
+            
+            <h3>Avatar</h3>
+            <div id="avatar-section">
+                <div class="avatar-preview">
+                    <img id="current-avatar" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSI1MCIgZmlsbD0iI2RkZCIvPjx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1zaXplPSI0MCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZG9taW5hbnQtYmFzZWxpbmU9Im1pZGRsZSI+8J+YiDwvdGV4dD48L3N2Zz4=" alt="Avatar">
+                </div>
+                <div class="avatar-options">
+                    <button class="avatar-option" data-avatar="👨‍✈️">👨‍✈️</button>
+                    <button class="avatar-option" data-avatar="👩‍🚀">👩‍🚀</button>
+                    <button class="avatar-option" data-avatar="🦸‍♂️">🦸‍♂️</button>
+                    <button class="avatar-option" data-avatar="🦹‍♀️">🦹‍♀️</button>
+                    <button class="avatar-option" data-avatar="🧙‍♂️">🧙‍♂️</button>
+                    <button class="avatar-option" data-avatar="🧚‍♀️">🧚‍♀️</button>
+                    <button class="avatar-option" data-avatar="🧛‍♂️">🧛‍♂️</button>
+                    <button class="avatar-option" data-avatar="🧜‍♀️">🧜‍♀️</button>
+                </div>
+                <div class="custom-avatar">
+                    <input type="file" id="avatar-upload" accept="image/*">
+                    <button id="save-avatar-btn">Save Avatar</button>
+                </div>
+            </div>
+
+            <h3>Match History</h3>
+            <ul id="match-history-list"></ul>
+            <button id="close-profile-btn">Close</button>
+        </div>
+    </div>
+
+    <!-- Game/Room Screen -->
+    <div id="game-screen" class="hidden">
+        <div class="info-bar">
+            <button id="leave-room-btn">Leave Room</button>
+            <div id="game-phase">Phase: Waiting</div>
+            <button id="start-game-btn" class="hidden">Start Game</button>
+            <button id="in-game-profile-btn" style="margin-left: 10px;">My Profile</button>
+            <div id="pass-direction"></div>
+        </div>
+
+        <div class="table">
+            <!-- Pass Arrow -->
+            <div id="pass-arrow" class="hidden">➤</div>
+
+            <!-- Total Scoreboard (Left Top) -->
+            <div id="total-scoreboard">
+                <h3>Total Scores</h3>
+                <ul id="total-score-list"></ul>
+            </div>
+
+            <!-- Round Scoreboard (Right Top) -->
+            <div id="round-scoreboard">
+                <h3>Round Scores</h3>
+                <ul id="round-score-list"></ul>
+            </div>
+
+            <!-- Opponents -->
+            <div class="player-area top" id="player-top">
+                <div class="avatar-container">
+                    <img class="avatar-img" src="" alt="">
+                    <div class="avatar-name">Top</div>
+                </div>
+                <div class="card-back-container"></div>
+            </div>
+            <div class="player-area left" id="player-left">
+                <div class="avatar-container">
+                    <img class="avatar-img" src="" alt="">
+                    <div class="avatar-name">Left</div>
+                </div>
+                <div class="card-back-container"></div>
+            </div>
+            <div class="player-area right" id="player-right">
+                <div class="avatar-container">
+                    <img class="avatar-img" src="" alt="">
+                    <div class="avatar-name">Right</div>
+                </div>
+                <div class="card-back-container"></div>
+            </div>
+
+            <!-- Center Trick Area -->
+            <div class="trick-area" id="trick-area">
+                <!-- Cards played in current trick go here -->
+            </div>
+
+            <!-- My Hand -->
+            <div class="player-area bottom" id="player-me">
+                <div class="avatar-container">
+                    <img class="avatar-img" src="" alt="">
+                    <div class="avatar-name">Me</div>
+                </div>
+                <div class="my-hand" id="my-hand">
+                    <!-- My cards generated here -->
+                </div>
+                <div class="controls">
+                    <button id="pass-btn" class="hidden" disabled>Pass Selected Cards</button>
+                    <div class="my-info">
+                        <span id="my-score">Score: 0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="notification-area"></div>
+        
+        <div id="scoreboard" class="hidden">
+            <h2>Scoreboard</h2>
+            <ul id="score-list"></ul>
+            <button id="close-score">Close</button>
+        </div>
+        <div id="moon-choice-modal" class="hidden">
+            <div class="modal-content">
+                <h2>You Shot the Moon!</h2>
+                <p>Choose your reward:</p>
+                <button id="moon-sub">Subtract 26 from my score</button>
+                <button id="moon-add">Add 26 to others' scores</button>
+            </div>
+        </div>
+        <div id="moon-animation" class="hidden">
+            <div class="moon"></div>
+            <div class="stars"></div>
+            <div class="text">SHOOT THE MOON!</div>
+        </div>
+        
+        <div id="effect-overlay" class="hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9999; display: none; justify-content: center; align-items: center; background-color: rgba(0,0,0,0.1);">
+            <div id="qs-effect" class="hidden" style="text-align: center;">
+                <div class="qs-card" style="font-size: 10rem; color: black; background: white; padding: 20px; border-radius: 10px; border: 2px solid black;">Q♠</div>
+                <div class="qs-text" style="font-size: 3rem; color: red; font-weight: bold; margin-top: 10px; text-shadow: 2px 2px 0px white;">QUEEN TAKEN!</div>
+            </div>
+            <div id="heart-break-effect" class="hidden" style="text-align: center;">
+                <div class="broken-heart" style="font-size: 10rem;">💔</div>
+                <div class="heart-text" style="font-size: 3rem; color: red; font-weight: bold; margin-top: 10px; text-shadow: 2px 2px 0px white;">HEARTS BROKEN!</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
