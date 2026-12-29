@@ -25,9 +25,10 @@
     --card-height: 118px;
     --card-overlap: -36px;
 
-    /* Woven Baize Felt Texture (inline SVG grain, zero external calls) */
-    --felt-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E");
-    --bg-felt: var(--felt-noise), radial-gradient(ellipse 78% 68% at 50% 44%, var(--felt-center) 0%, var(--felt-mid) 56%, var(--felt-edge) 100%);
+    /* Woven Baize Felt Texture (inline SVG micro-grain + subtle diagonal weave) */
+    --felt-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.065'/%3E%3C/svg%3E");
+    --felt-weave: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.012) 0px, rgba(255, 255, 255, 0.012) 1px, transparent 1px, transparent 6px);
+    --bg-felt: var(--felt-noise), var(--felt-weave), radial-gradient(ellipse 78% 68% at 50% 44%, var(--felt-center) 0%, var(--felt-mid) 56%, var(--felt-edge) 100%);
 }
 
 * {
@@ -721,24 +722,37 @@ button:disabled {
 }
 
 .avatar-option {
-    font-size: 22px;
-    background: #f3eee3 !important;
-    border: 1px solid #dfd6c5 !important;
+    background: transparent !important;
+    border: 2px solid #dfd6c5 !important;
     border-radius: 50% !important;
-    width: 42px;
-    height: 42px;
+    width: 48px;
+    height: 48px;
     cursor: pointer;
     display: flex;
     justify-content: center;
     align-items: center;
-    transition: transform 0.18s ease, background 0.18s ease;
+    overflow: hidden;
+    transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
     padding: 0 !important;
     margin: 0 !important;
 }
 
+.avatar-option img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
 .avatar-option:hover {
-    background: #e8e0cf !important;
-    transform: scale(1.12);
+    border-color: #d4a644 !important;
+    transform: scale(1.1);
+}
+
+.avatar-option.selected-preset {
+    border-color: #1e6c3f !important;
+    box-shadow: 0 0 0 3px rgba(30, 108, 63, 0.24);
+    transform: scale(1.06);
 }
 
 .custom-avatar {
@@ -1009,13 +1023,26 @@ button:disabled {
     overflow: hidden;
 }
 
+.login-hero-crest {
+    display: flex;
+    justify-content: center;
+    margin: -4px 0 8px 0;
+}
+
+.hero-crest-svg {
+    width: 96px;
+    height: 60px;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.18));
+}
+
 .table-felt-inlay {
     position: absolute;
     inset: 28px 56px 130px 56px;
     border-radius: 999px;
-    border: 1.5px solid rgba(230, 190, 96, 0.16);
+    border: 1.5px solid rgba(230, 190, 96, 0.2);
     box-shadow:
-        inset 0 0 80px rgba(0, 0, 0, 0.22),
+        inset 0 0 85px rgba(0, 0, 0, 0.24),
+        inset 0 0 0 5px rgba(230, 190, 96, 0.05),
         0 0 0 6px rgba(230, 190, 96, 0.04);
     pointer-events: none;
     display: flex;
@@ -1023,6 +1050,18 @@ button:disabled {
     align-items: center;
     z-index: 0;
 }
+
+.felt-corner {
+    position: absolute;
+    font-size: 14px;
+    color: rgba(230, 190, 96, 0.24);
+    user-select: none;
+}
+
+.felt-corner.tl { top: 20px; left: 32px; }
+.felt-corner.tr { top: 20px; right: 32px; }
+.felt-corner.bl { bottom: 20px; left: 32px; }
+.felt-corner.br { bottom: 20px; right: 32px; }
 
 /* Waiting Room Host Panel */
 #bot-controls-bar {
@@ -1348,13 +1387,18 @@ button:disabled {
 }
 
 .card-count-icon {
-    display: inline-block;
-    width: 14px;
-    height: 19px;
-    border-radius: 2.5px;
-    background: linear-gradient(155deg, #244a85 0%, #15305c 100%);
-    border: 1px solid rgba(255, 255, 255, 0.85);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 23px;
+}
+
+.card-count-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
 }
 
 .card-back-badge {
@@ -1365,7 +1409,7 @@ button:disabled {
     border: 1px solid rgba(255, 255, 255, 0.22);
     color: var(--ivory);
     border-radius: 10px;
-    padding: 2px 8px;
+    padding: 2px 8px 2px 6px;
     font-size: 12px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -1400,20 +1444,22 @@ button:disabled {
 }
 
 /* ============================================================
-   Playing Cards — Microsoft Hearts / Dou Dizhu Clarity Style
+   Playing Cards — Hand-Crafted Vector Deck + Microsoft/Dou Dizhu Clarity
    ============================================================ */
 .card {
     width: var(--card-width);
     height: var(--card-height);
-    background: #ffffff;
+    background: linear-gradient(170deg, #ffffff 0%, #faf8f2 100%);
     border-radius: 9px;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.28);
+    box-shadow:
+        0 3px 9px rgba(0, 0, 0, 0.3),
+        inset 0 1px 0 rgba(255, 255, 255, 0.92);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 6px 7px;
+    padding: 5px 5px;
     font-weight: 800;
-    font-size: 19px;
+    font-size: 16px;
     cursor: pointer;
     transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
                 box-shadow 0.16s ease,
@@ -1422,43 +1468,88 @@ button:disabled {
                 border-color 0.16s ease;
     position: relative;
     flex-shrink: 0;
-    border: 1.5px solid #cfd4d0;
+    border: 1.5px solid #cfd3ce;
     overflow: hidden;
 }
 
-.card.red { color: #d32f2f; }
-.card.black { color: #1a1e24; }
+.card.red { color: #c82333; }
+.card.black { color: #1a202c; }
 
 .card.card-qs {
-    background: linear-gradient(180deg, #ffffff 0%, #f7f4fb 100%);
-    border-color: #b7aed1;
+    background: linear-gradient(170deg, #ffffff 0%, #f5effb 100%);
+    border-color: #a995cc;
 }
 
 .card.card-jd {
-    background: linear-gradient(180deg, #fffef7 0%, #fbf3dc 100%);
-    border-color: #dfc378;
+    background: linear-gradient(170deg, #fffef8 0%, #f9efd4 100%);
+    border-color: #d9b65c;
 }
 
 .card .corner-top,
-.card .corner-bottom,
-.card .center-suit {
+.card .corner-bottom {
     position: relative;
-    z-index: 2;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5px;
+    width: 16px;
+    pointer-events: none;
 }
 
 .card .corner-top {
     align-self: flex-start;
-    line-height: 1.02;
-    letter-spacing: -0.04em;
-    text-align: center;
 }
 
 .card .corner-bottom {
     align-self: flex-end;
     transform: rotate(180deg);
-    line-height: 1.02;
-    letter-spacing: -0.04em;
-    text-align: center;
+}
+
+.corner-rank {
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 0.94;
+    letter-spacing: -0.06em;
+}
+
+.corner-pip {
+    width: 11px;
+    height: 11px;
+    display: block;
+}
+
+.card-art-stage {
+    position: absolute;
+    inset: 9px 18px 9px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.card.card-court .card-art-stage,
+.card.card-ace .card-art-stage {
+    inset: 7px 16px 7px 16px;
+}
+
+.card-face-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.mobile-center-pip {
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+
+.mobile-pip-svg {
+    width: 26px;
+    height: 26px;
+    display: block;
 }
 
 .card .center-suit {
@@ -1466,7 +1557,7 @@ button:disabled {
     top: 52%;
     left: 52%;
     transform: translate(-50%, -50%);
-    font-size: 38px;
+    font-size: 36px;
 }
 
 /* Straight Level Hand Row (Zero Fanning — Maximum Readability) */
@@ -1934,42 +2025,64 @@ button:disabled {
 }
 
 .qs-card {
-    width: 150px;
-    height: 210px;
+    width: 156px;
+    height: 218px;
     margin: 0 auto;
-    background: linear-gradient(160deg, #ffffff 0%, #f5f0e6 100%);
+    padding: 12px 14px;
+    background: linear-gradient(160deg, #fffdf9 0%, #f3ecdc 100%);
     border-radius: 16px;
     border: 3px solid #d4af37;
     box-shadow:
-        0 0 40px rgba(220, 38, 38, 0.7),
+        0 0 40px rgba(185, 28, 60, 0.62),
         0 0 80px rgba(212, 175, 55, 0.35),
         0 20px 40px rgba(0, 0, 0, 0.65);
     display: flex;
-    flex-direction: column;
     justify-content: center;
     align-items: center;
     position: relative;
-    color: #14181c;
+    color: #1a202c;
 }
 
 .qs-corner {
     position: absolute;
-    top: 10px;
-    left: 14px;
+    top: 8px;
+    left: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     font-family: var(--font-display);
-    font-size: 28px;
+    font-size: 22px;
     font-weight: 800;
+    line-height: 0.95;
+    z-index: 2;
 }
 
-.qs-center {
-    font-size: 92px;
-    line-height: 1;
+.qs-corner-pip {
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+}
+
+.qs-art-inner {
+    width: 104px;
+    height: 156px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .broken-heart {
-    font-size: clamp(84px, 18vw, 134px);
-    filter: drop-shadow(0 0 28px rgba(239, 68, 68, 0.85));
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    filter: drop-shadow(0 0 28px rgba(239, 68, 68, 0.8));
     animation: heartShake 0.45s ease-in-out infinite;
+}
+
+.broken-heart-svg {
+    width: clamp(104px, 22vw, 152px);
+    height: auto;
+    display: block;
 }
 
 .qs-text,
@@ -2236,13 +2349,48 @@ button:disabled {
     .trick-card[data-pos="right"] { top: 34px; left: 138px; }
 
     .card {
-        font-size: 14px;
-        padding: 4px;
+        font-size: 13px;
+        padding: 3.5px 4px;
         border-radius: 8px;
     }
 
+    .corner-rank {
+        font-size: 12.5px;
+    }
+
+    .corner-pip {
+        width: 9.5px;
+        height: 9.5px;
+    }
+
+    .card .corner-top,
+    .card .corner-bottom {
+        width: 13px;
+    }
+
+    .card-art-stage {
+        inset: 7px 13px 7px 13px;
+    }
+
+    .card.card-court .card-art-stage,
+    .card.card-ace .card-art-stage {
+        inset: 6px 12px 6px 12px;
+    }
+
+    .pip-face-svg {
+        display: none;
+    }
+
+    .mobile-center-pip {
+        display: flex;
+    }
+
     .card .center-suit {
-        font-size: 28px;
+        font-size: 26px;
+    }
+
+    .felt-corner {
+        display: none;
     }
 
     .my-hand .card.suit-gap {

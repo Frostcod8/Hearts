@@ -1,15 +1,39 @@
 const { createRoundMemory } = require('./ai');
 
-const BOT_PROFILES = [
-    { name: 'AI Alpha', emoji: '🤖', bg: '#e3f2fd' },
-    { name: 'AI Nova', emoji: '🦊', bg: '#fff3e0' },
-    { name: 'AI Sage', emoji: '🦉', bg: '#f3e5f5' }
-];
-
-function createBotAvatar(emoji, bg) {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="${bg}"/><text x="50" y="62" font-size="52" text-anchor="middle">${emoji}</text></svg>`;
+function createBotAvatar(bgTop, bgBottom, ringColor, svgInner) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${bgTop}"/><stop offset="100%" stop-color="${bgBottom}"/></linearGradient></defs><circle cx="50" cy="50" r="49" fill="url(#bg)"/><circle cx="50" cy="50" r="46" fill="none" stroke="${ringColor}" stroke-opacity="0.5" stroke-width="2"/>${svgInner}</svg>`;
     return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
 }
+
+const BOT_PROFILES = [
+    {
+        name: 'AI Alpha',
+        avatar: createBotAvatar(
+            '#1d3557',
+            '#0d1b2a',
+            '#7dd3fc',
+            '<path d="M22 88 C25 69 36 63 50 63 C64 63 75 69 78 88 Z" fill="#334155"/><rect x="47" y="14" width="6" height="10" rx="2" fill="#e5c266"/><circle cx="50" cy="13" r="4" fill="#38bdf8"/><rect x="26" y="25" width="48" height="38" rx="11" fill="#cbd5e1" stroke="#64748b" stroke-width="2"/><rect x="32" y="34" width="36" height="13" rx="6" fill="#0f172a"/><circle cx="42" cy="40.5" r="3.4" fill="#38bdf8"/><circle cx="58" cy="40.5" r="3.4" fill="#38bdf8"/><rect x="41" y="53" width="18" height="4" rx="2" fill="#64748b"/>'
+        )
+    },
+    {
+        name: 'AI Nova',
+        avatar: createBotAvatar(
+            '#3b2848',
+            '#1d1326',
+            '#f0c969',
+            '<path d="M21 88 C24 68 35 62 50 62 C65 62 76 68 79 88 Z" fill="#23314c"/><polygon points="43,66 50,74 57,66 50,62" fill="#d93829"/><polygon points="24,42 28,16 44,32" fill="#d96b27"/><polygon points="76,42 72,16 56,32" fill="#d96b27"/><polygon points="28,38 31,22 41,33" fill="#ffe2c4"/><polygon points="72,38 69,22 59,33" fill="#ffe2c4"/><path d="M24 46 C24 30 76 30 76 46 C76 61 61 69 50 69 C39 69 24 61 24 46 Z" fill="#e67e22"/><path d="M26 49 C33 50 40 57 50 69 C60 57 67 50 74 49 C72 62 60 69 50 69 C40 69 28 62 26 49 Z" fill="#fff7ec"/><circle cx="39" cy="48" r="3" fill="#1d222b"/><circle cx="61" cy="48" r="3" fill="#1d222b"/><circle cx="61" cy="48" r="7" fill="none" stroke="#f2cc68" stroke-width="2"/><polygon points="46,56 54,56 50,61" fill="#1d222b"/>'
+        )
+    },
+    {
+        name: 'AI Sage',
+        avatar: createBotAvatar(
+            '#2b1f44',
+            '#160f26',
+            '#d7b56d',
+            '<path d="M23 88 C26 67 36 60 50 60 C64 60 74 67 77 88 Z" fill="#4c356b"/><polygon points="27,36 31,20 43,31" fill="#6b4e8c"/><polygon points="73,36 69,20 57,31" fill="#6b4e8c"/><ellipse cx="50" cy="49" rx="23" ry="20" fill="#7c5ca1"/><circle cx="40" cy="47" r="9" fill="#f7f2e4"/><circle cx="60" cy="47" r="9" fill="#f7f2e4"/><circle cx="40" cy="47" r="9" fill="none" stroke="#f0c451" stroke-width="2"/><circle cx="60" cy="47" r="9" fill="none" stroke="#f0c451" stroke-width="2"/><line x1="49" y1="47" x2="51" y2="47" stroke="#f0c451" stroke-width="2"/><circle cx="40" cy="47" r="3.4" fill="#1d1826"/><circle cx="60" cy="47" r="3.4" fill="#1d1826"/><polygon points="46,53 54,53 50,60" fill="#f39c12"/>'
+        )
+    }
+];
 
 class GameRoom {
     constructor(id, name, hostId, options = {}) {
@@ -261,8 +285,7 @@ class GameRoom {
         const usedNames = new Set(this.players.filter(p => p && p.isBot).map(p => p.name));
         const profile = BOT_PROFILES.find(bp => !usedNames.has(bp.name)) || {
             name: `AI Bot ${this.botCount() + 1}`,
-            emoji: '🤖',
-            bg: '#e8f5e9'
+            avatar: BOT_PROFILES[0].avatar
         };
 
         const targetSeat = emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
@@ -272,7 +295,7 @@ class GameRoom {
             socketId: null,
             username: botId,
             name: profile.name,
-            avatar: createBotAvatar(profile.emoji, profile.bg),
+            avatar: profile.avatar,
             isBot: true,
             isAutoPlay: false,
             hand: [],

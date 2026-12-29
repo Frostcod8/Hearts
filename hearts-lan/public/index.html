@@ -16,6 +16,7 @@
     <!-- Login / Register Screen -->
     <div id="login-screen">
         <div class="login-box">
+            <div id="login-hero-crest" class="login-hero-crest" aria-hidden="true"></div>
             <div class="login-top-row">
                 <h1 data-i18n="appTitle">♠ Hearts ♥</h1>
                 <button type="button" class="lang-toggle-btn ghost-btn" title="Switch language">中文</button>
@@ -124,16 +125,7 @@
                     <div class="avatar-preview">
                         <img id="current-avatar" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSI1MCIgZmlsbD0iI2RkZCIvPjx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1zaXplPSI0MCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZG9taW5hbnQtYmFzZWxpbmU9Im1pZGRsZSI+8J+YiDwvdGV4dD48L3N2Zz4=" alt="Avatar">
                     </div>
-                    <div class="avatar-options">
-                        <button type="button" class="avatar-option" data-avatar="👨‍✈️">👨‍✈️</button>
-                        <button type="button" class="avatar-option" data-avatar="👩‍🚀">👩‍🚀</button>
-                        <button type="button" class="avatar-option" data-avatar="🦸‍♂️">🦸‍♂️</button>
-                        <button type="button" class="avatar-option" data-avatar="🦹‍♀️">🦹‍♀️</button>
-                        <button type="button" class="avatar-option" data-avatar="🧙‍♂️">🧙‍♂️</button>
-                        <button type="button" class="avatar-option" data-avatar="🧚‍♀️">🧚‍♀️</button>
-                        <button type="button" class="avatar-option" data-avatar="🧛‍♂️">🧛‍♂️</button>
-                        <button type="button" class="avatar-option" data-avatar="🧜‍♀️">🧜‍♀️</button>
-                    </div>
+                    <div class="avatar-options" id="avatar-options"></div>
                     <div class="custom-avatar">
                         <input type="file" id="avatar-upload" accept="image/png,image/jpeg,image/gif,image/webp">
                         <button type="button" id="save-avatar-btn" data-i18n="saveAvatar">Save Avatar</button>
@@ -172,7 +164,12 @@
         </div>
 
         <div class="table">
-            <div class="table-felt-inlay" aria-hidden="true"></div>
+            <div class="table-felt-inlay" aria-hidden="true">
+                <span class="felt-corner tl">♠</span>
+                <span class="felt-corner tr">♥</span>
+                <span class="felt-corner bl">♣</span>
+                <span class="felt-corner br">♦</span>
+            </div>
             <!-- Pass Arrow -->
             <div id="pass-arrow" class="hidden">➤</div>
 
@@ -335,15 +332,12 @@
         <!-- Card Effects Overlay -->
         <div id="effect-overlay" class="hidden">
             <div id="qs-effect" class="hidden">
-                <div class="qs-card">
-                    <span class="qs-corner">Q♠</span>
-                    <span class="qs-center">♠</span>
-                </div>
+                <div id="qs-effect-art" class="qs-card"></div>
                 <div class="qs-text">QUEEN TAKEN!</div>
                 <div class="effect-sub">+13 PENALTY POINTS</div>
             </div>
             <div id="heart-break-effect" class="hidden">
-                <div class="broken-heart">💔</div>
+                <div id="broken-heart-art" class="broken-heart"></div>
                 <div class="heart-text">HEARTS BROKEN!</div>
                 <div class="effect-sub">HEARTS MAY NOW BE LED</div>
             </div>
@@ -354,6 +348,8 @@
     <script src="/js/rules.js"></script>
     <script src="i18n.js"></script>
     <script src="sound.js"></script>
+    <script src="cardArt.js"></script>
+    <script src="avatars.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
