@@ -7,6 +7,7 @@ const {
     sortHand,
     getCardPoints,
     getCardPenaltyPoints,
+    getMoonPenaltyThreshold,
     validatePassCards,
     validatePlayCard,
     getTrickWinner,
@@ -46,6 +47,15 @@ const {
     attachTrickOutcomeToReview,
     buildRoundReview
 } = require('../game/review');
+const {
+    drawChaosEvent,
+    drawBountyChoices,
+    getBountyById,
+    evaluateBounty,
+    getTeamScores,
+    rankTeamPlayers,
+    shouldAiDoubleCard
+} = require('../game/variants');
 
 function logError(context, error, details = {}) {
     console.error(`[ERROR] ${context}:`, error?.message || error, details);
@@ -301,6 +311,19 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         }
     }
 
+    function getRoundRuleOptions(room) {
+        return {
+            jackOfDiamonds: Boolean(room.rules.jackOfDiamonds),
+            reverseRanks: Boolean(room.chaosEvent && room.chaosEvent.id === 'reverseRanks'),
+            doublePig: Boolean(room.chaosEvent && room.chaosEvent.id === 'doublePig'),
+            qsDoubled: Boolean(room.doubledCards && room.doubledCards.SQ),
+            jdDoubled: Boolean(room.doubledCards && room.doubledCards.DJ),
+            teamMode: Boolean(room.rules.teamMode),
+            exactReset: Boolean(room.rules.exactReset),
+            targetScore: room.rules.targetScore
+        };
+    }
+
     function executeAiPlayForActor(room, actor) {
         if (rooms[room.id] !== room || room.status !== 'playing' || room.gamePhase !== 'playing') {
             return;
@@ -308,6 +331,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         if (room.currentTurn !== actor.id || room.currentTrick.length >= 4) return;
 
         try {
+            const opts = getRoundRuleOptions(room);
             const chosenCard = choosePlayCard({
                 hand: actor.hand,
                 currentTrick: room.currentTrick,
@@ -317,7 +341,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 players: room.players,
                 roundMemory: room.roundMemory,
                 difficulty: room.rules.aiDifficulty,
-                jackOfDiamonds: room.rules.jackOfDiamonds
+                ...opts
             });
             applyPlayCard(room, actor, chosenCard, null);
         } catch (err) {
@@ -342,7 +366,10 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         }
 
         room.turnStartedAt = Date.now();
-        if (config.turnTimeoutMs > 0) {
+        const effectiveTurnTimeoutMs = room.chaosEvent && room.chaosEvent.id === 'blitz'
+            ? Math.min(config.turnTimeoutMs > 0 ? config.turnTimeoutMs : 8000, 8000)
+            : config.turnTimeoutMs;
+        if (effectiveTurnTimeoutMs > 0) {
             room.scheduleTurnTimer(() => {
                 if (rooms[room.id] !== room || room.status !== 'playing' || room.gamePhase !== 'playing') {
                     return;
@@ -355,7 +382,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     enabled: true
                 });
                 executeAiPlayForActor(room, actor);
-            }, config.turnTimeoutMs);
+            }, effectiveTurnTimeoutMs);
         }
     }
 
@@ -383,6 +410,135 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         }
     }
 
+    function beginPlayingPhase(room) {
+        if (rooms[room.id] !== room || room.status !== 'playing') return;
+        room.clearTurnTimer();
+        room.pendingDoubleHolders.clear();
+        room.gamePhase = 'playing';
+        findTwoOfClubs(room);
+        scheduleTurnAction(room);
+        io.to(room.id).emit('gameState', room.getPublicState());
+    }
+
+    function applyDeclareDouble(room, player, cardCode, shouldDouble, socket) {
+        if (room.paused) {
+            if (socket) socket.emit('error', 'Game is paused');
+            return;
+        }
+        if (room.status !== 'playing' || room.gamePhase !== 'doubling') return;
+        if (cardCode !== 'SQ' && cardCode !== 'DJ') return;
+
+        const entry = room.pendingDoubleHolders.get(cardCode);
+        if (!entry || entry.seatId !== player.id || entry.decided) return;
+        entry.decided = true;
+
+        if (shouldDouble) {
+            room.doubledCards[cardCode] = { seatId: player.id, name: player.name };
+            io.to(room.id).emit('cardDoubled', {
+                card: cardCode,
+                seatId: player.id,
+                name: player.name
+            });
+        }
+
+        const allDecided = Array.from(room.pendingDoubleHolders.values()).every(e => e.decided);
+        if (allDecided) {
+            beginPlayingPhase(room);
+        } else {
+            io.to(room.id).emit('gameState', room.getPublicState());
+        }
+    }
+
+    function enterPostPassPhase(room) {
+        if (rooms[room.id] !== room || room.status !== 'playing') return;
+
+        // 1. Secret Bounties (2-choice personal round objective for -6 pts)
+        if (room.rules.secretBounty) {
+            room.bounties.clear();
+            room.players.forEach(p => {
+                if (!p) return;
+                const choices = drawBountyChoices();
+                const chosenId = (p.isBot || p.isAutoPlay) ? choices[0].id : null;
+                room.bounties.set(p.id, { options: choices, chosenId });
+                if (!p.isBot && p.socketId) {
+                    io.to(p.socketId).emit('bountyOptions', {
+                        round: room.roundNumber + 1,
+                        choices
+                    });
+                }
+            });
+        }
+
+        // 2. Open Doubling (6s window for ♠Q and optional ♦J holders)
+        if (room.rules.allowDouble) {
+            room.pendingDoubleHolders.clear();
+            const sqHolder = room.players.find(p => p && p.hand.some(c => c.suit === 'S' && c.rank === 'Q'));
+            if (sqHolder) {
+                room.pendingDoubleHolders.set('SQ', { seatId: sqHolder.id, decided: false });
+            }
+            if (room.rules.jackOfDiamonds) {
+                const jdHolder = room.players.find(p => p && p.hand.some(c => c.suit === 'D' && c.rank === 'J'));
+                if (jdHolder) {
+                    room.pendingDoubleHolders.set('DJ', { seatId: jdHolder.id, decided: false });
+                }
+            }
+
+            if (room.pendingDoubleHolders.size > 0) {
+                room.gamePhase = 'doubling';
+                room.currentTurn = -1;
+                const doubleMs = config.doubleTimeoutMs > 0 ? config.doubleTimeoutMs : 6000;
+                room.scheduleTurnTimer(() => {
+                    if (rooms[room.id] === room && room.gamePhase === 'doubling') {
+                        beginPlayingPhase(room);
+                    }
+                }, doubleMs);
+
+                io.to(room.id).emit('gameState', room.getPublicState());
+
+                for (const [cardCode, info] of room.pendingDoubleHolders.entries()) {
+                    const holder = room.players[info.seatId];
+                    if (!holder) continue;
+                    if (holder.isBot || holder.isAutoPlay) {
+                        room.scheduleTimer(() => {
+                            const decision = shouldAiDoubleCard(holder.hand, cardCode);
+                            applyDeclareDouble(room, holder, cardCode, decision, null);
+                        }, Math.max(30, Math.min(config.botThinkDelayMs, 250)));
+                    } else if (holder.socketId) {
+                        io.to(holder.socketId).emit('doublePrompt', {
+                            card: cardCode,
+                            deadline: room.turnDeadline
+                        });
+                    }
+                }
+                return;
+            }
+        }
+
+        beginPlayingPhase(room);
+    }
+
+    function executePassExchange(room) {
+        const incomingCards = [[], [], [], []];
+        room.players.forEach((p, seatIndex) => {
+            const targetIndex = getPassTargetIndex(seatIndex, room.passDirection);
+            incomingCards[targetIndex].push(...p.passedCards);
+
+            p.passedCards.forEach(passed => {
+                p.hand = p.hand.filter(h => !(h.suit === passed.suit && h.rank === passed.rank));
+            });
+        });
+
+        room.players.forEach((p, seatIndex) => {
+            p.hand.push(...incomingCards[seatIndex]);
+            sortHand(p.hand);
+            p.passedCards = null;
+            if (!p.isBot && p.socketId) {
+                io.to(p.socketId).emit('passedCardsReceived', incomingCards[seatIndex]);
+                io.to(p.socketId).emit('yourHand', p.hand);
+            }
+        });
+    }
+
     function startRound(room) {
         if (!room.isFull() || room.status !== 'playing') return;
 
@@ -406,12 +562,25 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         room.lastRoundMoonShooter = null;
         room.roundMemory = createRoundMemory();
         room.roundReviewLog = createRoundReviewLog();
+        room.chaosEvent = null;
+        room.doubledCards = { SQ: null, DJ: null };
+        room.pendingDoubleHolders.clear();
+        room.bounties.clear();
+        room.lastTrickPenalty = 0;
+
+        const sortedByScore = [...room.players].filter(Boolean).sort((a, b) => a.score - b.score);
+        room.roundStartLeaderId = sortedByScore.length > 0 ? sortedByScore[0].id : null;
 
         if (room.roundNumber === 0) {
             room.matchStats = createMatchStats();
             room.lastRoundReview = null;
             room.readyNextSet.clear();
             emitRivalryBannerIfAny(room);
+        }
+
+        if (room.rules.chaosMode) {
+            room.chaosEvent = drawChaosEvent(room._forcedChaosEventId || null);
+            io.to(room.id).emit('chaosEvent', room.chaosEvent);
         }
 
         for (let i = 0; i < 52; i++) {
@@ -423,22 +592,35 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         const passMode = room.roundNumber % 4;
         room.passDirection = passMode;
 
-        if (passMode === 3) {
-            room.gamePhase = 'playing';
-            findTwoOfClubs(room);
-            scheduleTurnAction(room);
-        } else {
-            room.gamePhase = 'passing';
-            room.currentTurn = -1;
-            scheduleAutoPasses(room);
-        }
+        const isBlindPass = Boolean(room.chaosEvent && room.chaosEvent.id === 'blindPass');
 
-        io.to(room.id).emit('gameState', room.getPublicState());
+        // Send initial dealt hands first
         room.players.forEach(p => {
             if (!p.isBot && p.socketId) {
                 io.to(p.socketId).emit('yourHand', p.hand);
             }
         });
+
+        if (passMode === 3) {
+            enterPostPassPhase(room);
+        } else if (isBlindPass) {
+            // Auto-pick 3 random cards for each player and exchange immediately
+            room.players.forEach(p => {
+                const copy = [...p.hand];
+                for (let i = copy.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [copy[i], copy[j]] = [copy[j], copy[i]];
+                }
+                p.passedCards = copy.slice(0, 3);
+            });
+            executePassExchange(room);
+            enterPostPassPhase(room);
+        } else {
+            room.gamePhase = 'passing';
+            room.currentTurn = -1;
+            scheduleAutoPasses(room);
+            io.to(room.id).emit('gameState', room.getPublicState());
+        }
     }
 
     function applyPlayCard(room, player, card, socket) {
@@ -464,13 +646,15 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         }
 
         player.isProcessingTurn = true;
+        const roundOpts = getRoundRuleOptions(room);
 
         const validation = validatePlayCard({
             hand: player.hand,
             card,
             currentTrick: room.currentTrick,
             heartsBroken: room.heartsBroken,
-            tricksPlayed: room.tricksPlayed
+            tricksPlayed: room.tricksPlayed,
+            doublePig: roundOpts.doublePig
         });
 
         if (!validation.ok) {
@@ -508,8 +692,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             tricksPlayed: room.tricksPlayed,
             players: room.players,
             roundMemory: room.roundMemory,
-            jackOfDiamonds: room.rules.jackOfDiamonds,
-            moonThreat: room.moonThreat
+            moonThreat: room.moonThreat,
+            ...roundOpts
         });
 
         player.hand = player.hand.filter(
@@ -560,8 +744,9 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 }
                 if (room.currentTrick.length !== 4) return;
 
+                const opts = getRoundRuleOptions(room);
                 const trickLeadSuit = room.currentTrick[0].card.suit;
-                const winnerId = getTrickWinner(room.currentTrick, trickLeadSuit);
+                const winnerId = getTrickWinner(room.currentTrick, trickLeadSuit, opts);
                 const winner = room.players[winnerId];
                 if (!winner) return;
 
@@ -571,8 +756,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 let hasJD = false;
                 const trickSnapshotWithPlayer = [];
                 const trickSnapshot = room.currentTrick.map(play => {
-                    netPoints += getCardPoints(play.card, { jackOfDiamonds: room.rules.jackOfDiamonds });
-                    penaltyPoints += getCardPenaltyPoints(play.card);
+                    netPoints += getCardPoints(play.card, opts);
+                    penaltyPoints += getCardPenaltyPoints(play.card, opts);
                     if (play.card.suit === 'S' && play.card.rank === 'Q') hasQS = true;
                     if (room.rules.jackOfDiamonds && play.card.suit === 'D' && play.card.rank === 'J') hasJD = true;
                     winner.takenCards.push(play.card);
@@ -588,6 +773,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 winner.roundScore += netPoints;
                 winner.penaltyPoints += penaltyPoints;
                 room.tricksPlayed += 1;
+                room.lastTrickPenalty = penaltyPoints;
                 room.lastTrick = {
                     cards: trickSnapshot,
                     winnerId,
@@ -710,31 +896,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         }
 
         room.clearTurnTimer();
-
-        const incomingCards = [[], [], [], []];
-        room.players.forEach((p, seatIndex) => {
-            const targetIndex = getPassTargetIndex(seatIndex, room.passDirection);
-            incomingCards[targetIndex].push(...p.passedCards);
-
-            p.passedCards.forEach(passed => {
-                p.hand = p.hand.filter(h => !(h.suit === passed.suit && h.rank === passed.rank));
-            });
-        });
-
-        room.players.forEach((p, seatIndex) => {
-            p.hand.push(...incomingCards[seatIndex]);
-            sortHand(p.hand);
-            p.passedCards = null;
-            if (!p.isBot && p.socketId) {
-                io.to(p.socketId).emit('passedCardsReceived', incomingCards[seatIndex]);
-                io.to(p.socketId).emit('yourHand', p.hand);
-            }
-        });
-
-        room.gamePhase = 'playing';
-        findTwoOfClubs(room);
-        scheduleTurnAction(room);
-        io.to(room.id).emit('gameState', room.getPublicState());
+        executePassExchange(room);
+        enterPostPassPhase(room);
     }
 
     function handlePassCards(socket, cards) {
@@ -767,7 +930,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             if (socket) socket.emit('error', 'Not in moon decision phase');
             return;
         }
-        if (room.moonShooterId !== player.id || player.penaltyPoints !== 26) {
+        const moonThreshold = getMoonPenaltyThreshold(getRoundRuleOptions(room));
+        if (room.moonShooterId !== player.id || player.penaltyPoints !== moonThreshold) {
             if (socket) socket.emit('error', 'You did not shoot the moon');
             return;
         }
@@ -776,16 +940,18 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         room.gamePhase = 'resolving_moon';
         room.moonShooterId = null;
 
-        // Preserve any Jack of Diamonds -10 bonus separate from the 26 penalty points
-        const bonusOffset = player.roundScore - player.penaltyPoints; // 0 or -10
+        // Preserve any Jack of Diamonds -10/-20 bonus separate from the penalty points
+        const bonusOffset = player.roundScore - player.penaltyPoints;
         if (choice === 'subtract') {
-            player.roundScore = -26 + bonusOffset;
+            player.roundScore = -moonThreshold + bonusOffset;
         } else {
             player.roundScore = bonusOffset;
             room.players.forEach(p => {
-                if (p && p.id !== player.id) {
-                    p.roundScore += 26;
+                if (!p || p.id === player.id) return;
+                if (room.rules.teamMode && (p.id % 2) === (player.id % 2)) {
+                    return; // In 2v2 mode, do not penalize your own teammate!
                 }
+                p.roundScore += moonThreshold;
             });
         }
 
@@ -815,7 +981,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
     function endRound(room) {
         if (!room.isFull() || room.status !== 'playing') return;
 
-        const shooter = room.players.find(p => p && p.penaltyPoints === 26);
+        const moonThreshold = getMoonPenaltyThreshold(getRoundRuleOptions(room));
+        const shooter = room.players.find(p => p && p.penaltyPoints === moonThreshold);
         room.lastRoundMoonShooter = shooter || null;
         if (shooter) {
             shooter.shotMoonInMatch = true;
@@ -951,11 +1118,95 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         room.lastRoundReview = buildRoundReview(room.roundReviewLog, room.players, room.roundNumber);
         io.to(room.id).emit('roundReview', room.lastRoundReview);
 
-        let gameOver = false;
+        // Phase 3: Evaluate Secret Bounties (-6 pts reward on completion)
+        if (room.rules.secretBounty && room.bounties.size > 0) {
+            const bountyResults = [];
+            room.players.forEach(p => {
+                if (!p) return;
+                const slot = room.bounties.get(p.id);
+                if (!slot) return;
+                const chosenId = slot.chosenId || (slot.options[0] && slot.options[0].id);
+                const bountyDef = getBountyById(chosenId);
+                if (!bountyDef) return;
+                const succeeded = evaluateBounty(chosenId, {
+                    player: p,
+                    players: room.players,
+                    roundStartLeaderId: room.roundStartLeaderId,
+                    lastTrickWinnerId: room.lastTrick ? room.lastTrick.winnerId : null,
+                    lastTrickPenalty: room.lastTrickPenalty || 0,
+                    moonShot: Boolean(room.lastRoundMoonShooter)
+                });
+                if (succeeded) {
+                    p.roundScore += bountyDef.reward; // -6 pts
+                }
+                bountyResults.push({
+                    playerId: p.id,
+                    name: p.name,
+                    bountyId: bountyDef.id,
+                    icon: bountyDef.icon,
+                    nameZh: bountyDef.nameZh,
+                    nameEn: bountyDef.nameEn,
+                    succeeded,
+                    reward: succeeded ? bountyDef.reward : 0
+                });
+            });
+            io.to(room.id).emit('bountyResults', {
+                round: room.roundNumber + 1,
+                results: bountyResults
+            });
+        }
+
+        // Apply round scores
         room.players.forEach(p => {
             p.score += p.roundScore;
-            if (p.score >= room.rules.targetScore) gameOver = true;
         });
+
+        // Phase 3: Exact Target Reset (hitting targetScore exactly resets to half!)
+        if (room.rules.exactReset) {
+            const halfTarget = Math.floor(room.rules.targetScore / 2);
+            if (room.rules.teamMode) {
+                const { totals } = getTeamScores(room.players);
+                [0, 1].forEach(tid => {
+                    if (totals[tid] === room.rules.targetScore) {
+                        const members = room.players.filter((p, idx) => p && (idx % 2) === tid);
+                        if (members.length === 2) {
+                            const splitA = Math.floor(halfTarget / 2);
+                            const splitB = halfTarget - splitA;
+                            members[0].score = splitA;
+                            members[1].score = splitB;
+                            io.to(room.id).emit('scoreReset', {
+                                teamId: tid,
+                                name: tid === 0 ? 'Blue Team' : 'Gold Team',
+                                newScore: halfTarget
+                            });
+                        }
+                    }
+                });
+            } else {
+                room.players.forEach(p => {
+                    if (p.score === room.rules.targetScore) {
+                        p.score = halfTarget;
+                        io.to(room.id).emit('scoreReset', {
+                            playerId: p.id,
+                            name: p.name,
+                            newScore: halfTarget
+                        });
+                    }
+                });
+            }
+        }
+
+        let gameOver = false;
+        if (room.rules.teamMode) {
+            const { totals } = getTeamScores(room.players);
+            if (totals[0] >= room.rules.targetScore || totals[1] >= room.rules.targetScore) {
+                gameOver = true;
+            }
+        } else {
+            room.players.forEach(p => {
+                if (p.score >= room.rules.targetScore) gameOver = true;
+            });
+        }
 
         room.roundHistory.push({
             round: room.roundNumber + 1,
@@ -970,7 +1221,9 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         if (gameOver) {
             room.gamePhase = 'finished';
 
-            const rankedResults = rankPlayers(room.players, room.rules.targetScore);
+            const rankedResults = room.rules.teamMode
+                ? rankTeamPlayers(room.players, room.rules.targetScore)
+                : rankPlayers(room.players, room.rules.targetScore);
             const eloMap = await fetchEloMap(rankedResults);
             const eloCalc = calculateFourPlayerElo(rankedResults, eloMap, {
                 aiDifficulty: room.rules.aiDifficulty
@@ -988,6 +1241,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     name: entry.name,
                     username: entry.username,
                     score: entry.score,
+                    individualScore: entry.individualScore,
+                    teamId: typeof entry.teamId === 'number' ? entry.teamId : null,
                     rank: entry.rank,
                     isWinner: entry.isWinner,
                     isBot: Boolean(entry.player?.isBot),
@@ -1112,6 +1367,11 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 const targetScore = isObj && Number(payload.targetScore) === 50 ? 50 : config.targetScore;
                 const jackOfDiamonds = isObj ? Boolean(payload.jackOfDiamonds) : false;
                 const aiDifficulty = isObj && payload.aiDifficulty === 'casual' ? 'casual' : 'expert';
+                const exactReset = isObj ? Boolean(payload.exactReset) : false;
+                const allowDouble = isObj ? Boolean(payload.allowDouble) : false;
+                const secretBounty = isObj ? Boolean(payload.secretBounty) : false;
+                const chaosMode = isObj ? Boolean(payload.chaosMode) : false;
+                const teamMode = isObj ? Boolean(payload.teamMode) : false;
 
                 const existingHosted = Object.values(rooms).find(r => r.hostId === username);
                 if (existingHosted) {
@@ -1129,7 +1389,12 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     isPrivate,
                     targetScore,
                     jackOfDiamonds,
-                    aiDifficulty
+                    aiDifficulty,
+                    exactReset,
+                    allowDouble,
+                    secretBounty,
+                    chaosMode,
+                    teamMode
                 });
                 rooms[roomId] = room;
                 broadcastLobbyRooms();
@@ -1206,6 +1471,21 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                         socket.emit('yourHand', player.hand);
                         if (room.gamePhase === 'moon_decision' && room.moonShooterId === player.id) {
                             socket.emit('shootTheMoonOption');
+                        }
+                        if (room.rules.secretBounty && room.bounties.has(player.id)) {
+                            const slot = room.bounties.get(player.id);
+                            if (slot.chosenId) {
+                                socket.emit('bountyChosen', getBountyById(slot.chosenId));
+                            } else {
+                                socket.emit('bountyOptions', { round: room.roundNumber + 1, choices: slot.options });
+                            }
+                        }
+                        if (room.gamePhase === 'doubling') {
+                            for (const [cardCode, info] of room.pendingDoubleHolders.entries()) {
+                                if (info.seatId === player.id && !info.decided) {
+                                    socket.emit('doublePrompt', { card: cardCode, deadline: room.turnDeadline });
+                                }
+                            }
                         }
                     }
                 } else if (room.isFull() && room.status === 'waiting') {
@@ -1499,6 +1779,44 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 }
             } catch (error) {
                 logError('readyNextGame', error, { username });
+            }
+        });
+
+        socket.on('swapSeat', (targetSeat) => {
+            try {
+                const { room, player } = findRoomAndPlayerBySocket(socket.id);
+                if (!room || !player) return;
+                if (room.status !== 'waiting') return socket.emit('error', 'Cannot swap seats during a game');
+                if (room.swapSeat(player.username, targetSeat)) {
+                    io.to(room.id).emit('roomState', room.getRoomState());
+                }
+            } catch (error) {
+                logError('swapSeat', error, { username, targetSeat });
+            }
+        });
+
+        socket.on('declareDouble', ({ card, double } = {}) => {
+            try {
+                const { room, player } = findRoomAndPlayerBySocket(socket.id);
+                if (!room || !player) return;
+                applyDeclareDouble(room, player, card, Boolean(double), socket);
+            } catch (error) {
+                logError('declareDouble', error, { username, card });
+            }
+        });
+
+        socket.on('chooseBounty', (bountyId) => {
+            try {
+                const { room, player } = findRoomAndPlayerBySocket(socket.id);
+                if (!room || !player || room.status !== 'playing' || !room.rules.secretBounty) return;
+                const slot = room.bounties.get(player.id);
+                if (!slot || slot.chosenId) return;
+                const valid = slot.options.find(b => b.id === bountyId);
+                if (!valid) return;
+                slot.chosenId = valid.id;
+                socket.emit('bountyChosen', valid);
+            } catch (error) {
+                logError('chooseBounty', error, { username, bountyId });
             }
         });
 

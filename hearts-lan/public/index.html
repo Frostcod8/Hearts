@@ -85,6 +85,31 @@
                             <span data-i18n="privateRoomLabel">Private (invite only)</span>
                         </label>
                     </div>
+                    <details class="variants-accordion">
+                        <summary data-i18n="variantsSummary">🎲 Party &amp; Variant Rules (Optional)</summary>
+                        <div class="room-options-row variants-grid">
+                            <label class="rule-check" title="Hitting target score exactly resets score to half">
+                                <input type="checkbox" id="rule-exact-reset">
+                                <span data-i18n="exactResetLabel">💯 Exact Reset</span>
+                            </label>
+                            <label class="rule-check" title="Holders can expose ♠Q (+26) or ♦J (-20) before play">
+                                <input type="checkbox" id="rule-allow-double">
+                                <span data-i18n="allowDoubleLabel">🔥 Open Double</span>
+                            </label>
+                            <label class="rule-check" title="Pick 1 of 2 secret round missions for -6 pts">
+                                <input type="checkbox" id="rule-secret-bounty">
+                                <span data-i18n="secretBountyLabel">🎯 Secret Bounty</span>
+                            </label>
+                            <label class="rule-check" title="Random chaos event every round">
+                                <input type="checkbox" id="rule-chaos-mode">
+                                <span data-i18n="chaosModeLabel">🎲 Chaos Mode</span>
+                            </label>
+                            <label class="rule-check" title="Seats 1&3 (Blue) vs 2&4 (Gold) combined score">
+                                <input type="checkbox" id="rule-team-mode">
+                                <span data-i18n="teamModeLabel">🤝 2v2 Team</span>
+                            </label>
+                        </div>
+                    </details>
                 </form>
             </div>
 
@@ -211,6 +236,21 @@
             <div id="moon-threat-banner" class="moon-threat-banner hidden"></div>
             <!-- Pre-Match Nemesis / Rivalry Banner -->
             <div id="rivalry-banner" class="rivalry-banner hidden"></div>
+            <!-- Phase 3: Active Variant HUD (Chaos Event, Doubled Cards, 2v2 Team Score, Active Bounty) -->
+            <div id="variant-status-bar" class="variant-status-bar hidden"></div>
+            <!-- Phase 3: Open Doubling Prompt -->
+            <div id="double-prompt-card" class="variant-action-card hidden">
+                <div id="double-prompt-title" class="variant-action-title"></div>
+                <div class="variant-action-btns">
+                    <button type="button" id="double-confirm-btn" class="double-confirm-btn" data-i18n="doubleConfirmBtn">🔥 Double It!</button>
+                    <button type="button" id="double-skip-btn" class="secondary-inline-btn" data-i18n="doubleSkipBtn">Keep Hidden</button>
+                </div>
+            </div>
+            <!-- Phase 3: Secret Bounty 2-Choice Picker -->
+            <div id="bounty-choice-card" class="variant-action-card hidden">
+                <div class="variant-action-title" data-i18n="bountyPickTitle">🎯 Choose Secret Bounty (-6 pts)</div>
+                <div id="bounty-choice-btns" class="bounty-choice-btns"></div>
+            </div>
             <!-- Opponent Throw-Item Picker -->
             <div id="throw-picker" class="throw-picker hidden" role="menu">
                 <div id="throw-picker-title" class="throw-picker-title"></div>

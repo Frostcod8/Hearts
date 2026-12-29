@@ -24,17 +24,31 @@ function sortHand(hand) {
     });
 }
 
-function getCardPenaltyPoints(card) {
-    if (card.suit === 'S' && card.rank === 'Q') return 13;
+function getEffectiveCardValue(card, reverseRanks = false) {
+    if (!card) return 0;
+    return reverseRanks ? (12 - card.value) : card.value;
+}
+
+function getCardPenaltyPoints(card, options = {}) {
+    if (card.suit === 'S' && card.rank === 'Q') {
+        return options.qsDoubled ? 26 : 13;
+    }
+    if (options.doublePig && card.suit === 'C' && card.rank === 'Q') {
+        return 13;
+    }
     if (card.suit === 'H') return 1;
     return 0;
 }
 
 function getCardPoints(card, options = {}) {
     if (options.jackOfDiamonds && card.suit === 'D' && card.rank === 'J') {
-        return -10;
+        return options.jdDoubled ? -20 : -10;
     }
-    return getCardPenaltyPoints(card);
+    return getCardPenaltyPoints(card, options);
+}
+
+function getMoonPenaltyThreshold(options = {}) {
+    return 13 + (options.qsDoubled ? 26 : 13) + (options.doublePig ? 13 : 0);
 }
 
 function isValidCardShape(card) {
@@ -69,7 +83,7 @@ function validatePassCards(hand, cards) {
     return { ok: true, cards: resolved };
 }
 
-function validatePlayCard({ hand, card, currentTrick, heartsBroken, tricksPlayed }) {
+function validatePlayCard({ hand, card, currentTrick, heartsBroken, tricksPlayed, doublePig = false }) {
     if (!isValidCardShape(card)) {
         return { ok: false, error: 'Invalid card data' };
     }
@@ -81,6 +95,7 @@ function validatePlayCard({ hand, card, currentTrick, heartsBroken, tricksPlayed
 
     const leadCard = currentTrick.length > 0 ? currentTrick[0].card : null;
     const isFirstTrick = tricksPlayed === 0;
+    const penOpts = doublePig ? { doublePig: true } : {};
 
     if (leadCard) {
         const hasLeadSuit = hand.some(c => c.suit === leadCard.suit);
@@ -103,8 +118,8 @@ function validatePlayCard({ hand, card, currentTrick, heartsBroken, tricksPlayed
         }
     }
 
-    if (isFirstTrick && getCardPenaltyPoints(canonicalCard) > 0) {
-        const hasNonPointCards = hand.some(c => getCardPenaltyPoints(c) === 0);
+    if (isFirstTrick && getCardPenaltyPoints(canonicalCard, penOpts) > 0) {
+        const hasNonPointCards = hand.some(c => getCardPenaltyPoints(c, penOpts) === 0);
         if (hasNonPointCards) {
             return { ok: false, error: 'Cannot play points on first trick' };
         }
@@ -113,23 +128,26 @@ function validatePlayCard({ hand, card, currentTrick, heartsBroken, tricksPlayed
     return { ok: true, card: canonicalCard };
 }
 
-function getLegalCards({ hand, currentTrick, heartsBroken, tricksPlayed }) {
+function getLegalCards({ hand, currentTrick, heartsBroken, tricksPlayed, doublePig = false }) {
     if (!Array.isArray(hand)) return [];
     return hand.filter(card => validatePlayCard({
         hand,
         card,
         currentTrick,
         heartsBroken,
-        tricksPlayed
+        tricksPlayed,
+        doublePig
     }).ok);
 }
 
-function getTrickWinner(trick, leadSuit) {
+function getTrickWinner(trick, leadSuit, options = {}) {
+    const reverseRanks = Boolean(options && options.reverseRanks);
     let winnerIndex = -1;
     let highestValue = -1;
     trick.forEach((play, index) => {
-        if (play.card.suit === leadSuit && play.card.value > highestValue) {
-            highestValue = play.card.value;
+        const val = getEffectiveCardValue(play.card, reverseRanks);
+        if (play.card.suit === leadSuit && val > highestValue) {
+            highestValue = val;
             winnerIndex = index;
         }
     });
@@ -173,8 +191,10 @@ const HeartsRules = {
     RANKS,
     createDeck,
     sortHand,
+    getEffectiveCardValue,
     getCardPenaltyPoints,
     getCardPoints,
+    getMoonPenaltyThreshold,
     isValidCardShape,
     findCardInHand,
     validatePassCards,

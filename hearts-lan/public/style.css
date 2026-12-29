@@ -3116,3 +3116,173 @@ button:disabled {
     border: 1px solid rgba(253, 224, 71, 0.45) !important;
 }
 
+/* ============================================================
+   Phase 3: Party Variants, Doubling, Secret Bounty & 2v2 Teams
+   ============================================================ */
+.variants-accordion {
+    margin-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding-top: 8px;
+}
+
+.variants-accordion summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--brass-bright);
+    user-select: none;
+    list-style: none;
+}
+
+.variants-accordion summary::-webkit-details-marker {
+    display: none;
+}
+
+.variants-grid {
+    margin-top: 8px;
+    gap: 8px 12px;
+}
+
+.variant-status-bar {
+    position: absolute;
+    top: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 112;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    max-width: min(94vw, 620px);
+    pointer-events: none;
+}
+
+.variant-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+    background: rgba(15, 23, 42, 0.84);
+    border: 1px solid rgba(244, 206, 106, 0.45);
+    color: #fef3c7;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    white-space: nowrap;
+}
+
+.variant-pill.chaos {
+    background: linear-gradient(135deg, rgba(109, 40, 217, 0.9), rgba(157, 23, 77, 0.9));
+    border-color: rgba(251, 207, 114, 0.65);
+}
+
+.variant-pill.doubled {
+    background: linear-gradient(135deg, rgba(185, 28, 28, 0.92), rgba(217, 119, 6, 0.9));
+    border-color: #fde047;
+}
+
+.variant-pill.team-score {
+    background: rgba(15, 23, 42, 0.88);
+    border-color: rgba(96, 165, 250, 0.55);
+}
+
+.variant-pill.bounty {
+    background: rgba(6, 78, 59, 0.9);
+    border-color: rgba(52, 211, 153, 0.6);
+    color: #d1fae5;
+}
+
+.variant-action-card {
+    position: absolute;
+    top: 40%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 260;
+    width: min(92vw, 390px);
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: rgba(10, 22, 16, 0.94);
+    backdrop-filter: blur(12px);
+    border: 1.5px solid rgba(244, 206, 106, 0.62);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.62);
+    text-align: center;
+}
+
+.variant-action-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: #fef3c7;
+    margin-bottom: 10px;
+}
+
+.variant-action-btns {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+}
+
+.double-confirm-btn {
+    background: linear-gradient(135deg, #dc2626, #ea580c) !important;
+    color: #fff !important;
+    border: 1px solid rgba(254, 240, 138, 0.65) !important;
+    font-weight: 800;
+}
+
+.bounty-choice-btns {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
+
+.bounty-option-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    gap: 2px;
+    padding: 9px 12px;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(110, 231, 183, 0.4);
+    color: #f8fafc;
+    cursor: pointer;
+    transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.bounty-option-btn:hover {
+    background: rgba(16, 185, 129, 0.24);
+    transform: translateY(-1px);
+}
+
+.bounty-option-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: #6ee7b7;
+}
+
+.bounty-option-desc {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.82);
+}
+
+/* 2v2 Team Seat Accents */
+.player-area.team-blue .avatar-container,
+.player-area.team-blue .me-badge {
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.65);
+}
+
+.player-area.team-gold .avatar-container,
+.player-area.team-gold .me-badge {
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.7);
+}
+
+.avatar-container.swap-target {
+    cursor: pointer;
+}
+
+.avatar-container.swap-target:hover {
+    transform: scale(1.04);
+}
+
+

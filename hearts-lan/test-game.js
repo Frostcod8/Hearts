@@ -845,6 +845,177 @@ async function testPhase2EloRivalryReviewAndReadyNext() {
     sockB.disconnect();
 }
 
+async function testPhase3VariantsAndTeamMode() {
+    log('\n=== 测试8: Phase 3 混沌事件、明牌加倍、秘密悬赏、满百减半与 2v2 组队换座 ===', 'blue');
+
+    const { token: tok1 } = await registerAndLogin('p3_host', 'password123');
+    const { token: tok2 } = await registerAndLogin('p3_mate', 'password123');
+    const s1 = await createTestClient(tok1);
+    const s2 = await createTestClient(tok2);
+
+    let latestState = null;
+    let sawChaos = null;
+    let sawBountyOptions = null;
+    let sawBountyChosen = null;
+    let sawDoublePrompt = null;
+    let sawScoreReset = null;
+    let sawBountyResults = null;
+    const hands = { p3_host: [], p3_mate: [] };
+    const seats = {};
+
+    s1.on('chaosEvent', e => { sawChaos = e; });
+    s1.on('bountyOptions', b => { sawBountyOptions = b; });
+    s1.on('bountyChosen', b => { sawBountyChosen = b; });
+    s1.on('bountyResults', r => { sawBountyResults = r; });
+    s1.on('doublePrompt', d => { sawDoublePrompt = d; });
+    s2.on('doublePrompt', d => { if (!sawDoublePrompt) sawDoublePrompt = d; });
+    s1.on('scoreReset', r => { sawScoreReset = r; });
+    s1.on('yourHand', h => { hands.p3_host = h; });
+    s2.on('yourHand', h => { hands.p3_mate = h; });
+    s1.on('gameState', gs => {
+        latestState = gs;
+        gs.players.forEach(p => { if (p) seats[p.username] = p.id; });
+    });
+
+    const createdP = waitForEvent(s1, 'roomCreated');
+    s1.emit('createRoom', {
+        name: 'Phase3 Party Table',
+        targetScore: 50,
+        jackOfDiamonds: true,
+        exactReset: true,
+        allowDouble: true,
+        secretBounty: true,
+        chaosMode: true,
+        teamMode: true
+    });
+    const roomId = await createdP;
+
+    const r1P = waitForEvent(s1, 'roomState');
+    s1.emit('joinRoom', roomId);
+    const r1State = await r1P;
+    check(
+        r1State.rules.exactReset &&
+        r1State.rules.allowDouble &&
+        r1State.rules.secretBounty &&
+        r1State.rules.chaosMode &&
+        r1State.rules.teamMode,
+        'Phase 3 五项进阶规则选项完整保存并同步'
+    );
+
+    const r2P = waitForEvent(s2, 'roomState');
+    s2.emit('joinRoom', roomId);
+    await r2P;
+    await wait(50);
+
+    // Test waiting-room swapSeat so p3_host & p3_mate sit on seats 0 and 2 (Blue Team!)
+    const beforeSwap = appInstance.rooms[roomId].getRoomState();
+    const s1Idx = beforeSwap.players.findIndex(p => p && p.username === 'p3_host');
+    if (s1Idx !== 0) {
+        s1.emit('swapSeat', 0);
+        const dl = Date.now() + 2000;
+        while (appInstance.rooms[roomId].players[0]?.username !== 'p3_host' && Date.now() < dl) {
+            await wait(15);
+        }
+    }
+    const curState = appInstance.rooms[roomId].getRoomState();
+    const s2Idx = curState.players.findIndex(p => p && p.username === 'p3_mate');
+    if (s2Idx !== 2) {
+        s2.emit('swapSeat', 2);
+        const dl2 = Date.now() + 2000;
+        while (appInstance.rooms[roomId].players[2]?.username !== 'p3_mate' && Date.now() < dl2) {
+            await wait(15);
+        }
+    }
+    const afterSwap = appInstance.rooms[roomId].getRoomState();
+    check(
+        afterSwap.players[0]?.username === 'p3_host' && afterSwap.players[2]?.username === 'p3_mate',
+        '2v2 等待室自由换座 (swapSeat) 组蓝队成功'
+    );
+
+    // Force blindPass chaos event on round 1 so pass skips automatically into doubling + bounty!
+    appInstance.rooms[roomId]._forcedChaosEventId = 'blindPass';
+    s1.emit('fillBots', roomId);
+
+    // Wait for chaosEvent + bountyOptions + play start
+    const readyDeadline = Date.now() + 6000;
+    while (Date.now() < readyDeadline) {
+        if (sawChaos && sawBountyOptions && latestState?.gamePhase === 'doubling') {
+            if (sawDoublePrompt) {
+                s1.emit('declareDouble', { card: sawDoublePrompt.card, double: true });
+                s2.emit('declareDouble', { card: sawDoublePrompt.card, double: true });
+            }
+        }
+        if (sawChaos && sawBountyOptions && latestState?.gamePhase === 'playing') break;
+        await wait(25);
+    }
+
+    check(sawChaos && sawChaos.id === 'blindPass', '混沌模式自动抽取并广播 blindPass 事件跳过手动传牌');
+    check(sawBountyOptions && sawBountyOptions.choices.length === 2, '秘密悬赏向真人推送 2 选 1 回合任务');
+
+    // Pick first bounty option
+    s1.emit('chooseBounty', sawBountyOptions.choices[0].id);
+    await wait(60);
+    check(Boolean(sawBountyChosen && sawBountyChosen.id === sawBountyOptions.choices[0].id), '选择秘密悬赏成功并回执确认');
+    check(Boolean(latestState?.teamScores && Array.isArray(latestState.teamScores.totals)), '2v2 模式实时推送两队合计得分 (teamScores)');
+
+    // Let auto-play finish the round cleanly and verify bountyResults
+    s1.emit('toggleAutoPlay', true);
+    s2.emit('toggleAutoPlay', true);
+
+    const roundEndDeadline = Date.now() + 12000;
+    while (!sawBountyResults && Date.now() < roundEndDeadline) {
+        await wait(30);
+    }
+    check(Boolean(sawBountyResults && sawBountyResults.results.length === 4), '回合结束自动结算秘密悬赏并广播 bountyResults');
+
+    // Verify exactReset logic in a dedicated solo room where score hits targetScore (50) exactly
+    if (appInstance.rooms[roomId]) {
+        s1.emit('leaveRoom', roomId);
+        s2.emit('leaveRoom', roomId);
+        await wait(80);
+    }
+
+    const createdExactP = waitForEvent(s1, 'roomCreated');
+    s1.emit('createRoom', { name: 'Exact50 Arena', targetScore: 50, exactReset: true });
+    const exactRoomId = await createdExactP;
+    const jExactP = waitForEvent(s1, 'roomState');
+    s1.emit('joinRoom', exactRoomId);
+    await jExactP;
+
+    let resetEvt = null;
+    s1.once('scoreReset', e => { resetEvt = e; });
+    const exactRoom = appInstance.rooms[exactRoomId];
+    exactRoom.addBot();
+    exactRoom.addBot();
+    exactRoom.addBot();
+    exactRoom.status = 'playing';
+    exactRoom.gamePhase = 'playing';
+
+    const humanSeat = exactRoom.findSeatIndexByUsername('p3_host');
+    exactRoom.players.forEach((p, idx) => {
+        p.score = idx === humanSeat ? 50 : 0; // Human lands on EXACT 50 after taking 0 pts on trick 13
+        p.roundScore = 0;
+        p.penaltyPoints = 0;
+        p.hand = [{ suit: 'C', rank: idx === humanSeat ? 'A' : String(idx + 3), value: idx === humanSeat ? 12 : idx + 1 }];
+    });
+    exactRoom.tricksPlayed = 12;
+    exactRoom.currentTrick = [];
+    exactRoom.currentTurn = humanSeat;
+
+    // Human plays last card directly; 3 bots automatically follow and trigger endRound -> exactReset!
+    s1.emit('playCard', { suit: 'C', rank: 'A', value: 12 });
+    const resetDeadline = Date.now() + 4000;
+    while (!resetEvt && Date.now() < resetDeadline) {
+        await wait(25);
+    }
+    check(Boolean(resetEvt && resetEvt.newScore === 25), '满百减半 (exactReset) 刚好命中封顶分 50 时触发回血减半至 25 分');
+
+    s1.emit('leaveRoom', exactRoomId);
+    await wait(80);
+    s1.disconnect();
+    s2.disconnect();
+}
+
 async function runAllTests() {
     log('========================================', 'cyan');
     log('   红心大战自动化集成测试', 'cyan');
@@ -861,6 +1032,7 @@ async function runAllTests() {
         turnTimeoutMs: 250,
         passTimeoutMs: 250,
         moonTimeoutMs: 250,
+        doubleTimeoutMs: 250,
         authRateLimitMax: 0,
         maxConnectionsPerIp: 0
     });
@@ -876,6 +1048,7 @@ async function runAllTests() {
         await testAiBotsGuestLeaderboardAndEmotes();
         await testPrivatePasswordKickAndAutoPlay();
         await testPhase2EloRivalryReviewAndReadyNext();
+        await testPhase3VariantsAndTeamMode();
     } catch (error) {
         failedTests++;
         log(`\n测试执行出错: ${error.stack || error.message}`, 'red');
