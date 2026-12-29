@@ -74,6 +74,7 @@ const currentAvatarImg = document.getElementById('current-avatar');
 const avatarOptions = document.querySelectorAll('.avatar-option');
 
 // Game UI
+const tableEl = document.querySelector('.table');
 const myHandEl = document.getElementById('my-hand');
 const trickAreaEl = document.getElementById('trick-area');
 const passBtn = document.getElementById('pass-btn');
@@ -142,12 +143,15 @@ let pendingSoloAi = false;
 let pendingPasswordRoomId = null;
 let pendingInviteRoomId = new URLSearchParams(window.location.search).get('room');
 let wasMyTurn = false;
+let shouldAnimateDeal = false;
 let effectTimer = null;
 let moonTimer = null;
+let tableShakeTimer = null;
 let notificationTimer = null;
 let countdownInterval = null;
 let turnTimerInterval = null;
 const emoteTimers = new Map();
+const seatReactTimers = new Map();
 const operationCooldowns = new Map();
 
 // --- i18n Initialization ---
@@ -296,9 +300,19 @@ function updateHandLayoutOverlap() {
         return;
     }
 
+    let suitTransitions = 0;
+    if (window.innerWidth > 640) {
+        for (let i = 1; i < count; i++) {
+            if (myHandData[i].suit !== myHandData[i - 1].suit) {
+                suitTransitions += 1;
+            }
+        }
+    }
+
     const styles = getComputedStyle(document.documentElement);
     const cardWidth = parseFloat(styles.getPropertyValue('--card-width')) || 70;
-    const availableWidth = Math.max(260, window.innerWidth - 28);
+    const suitGapTotal = suitTransitions * 8;
+    const availableWidth = Math.max(260, window.innerWidth - 28 - suitGapTotal);
     const idealVisibleStep = Math.min(cardWidth * 0.56, (availableWidth - cardWidth) / (count - 1));
     const minStep = Math.max(18, idealVisibleStep);
     const overlap = Math.min(-6, Math.round(minStep - cardWidth));
@@ -306,6 +320,11 @@ function updateHandLayoutOverlap() {
 }
 
 window.addEventListener('resize', () => {
+    if (armedCardKey && !isTouchDevice()) {
+        clearArmedCard();
+        if (myHandData.length > 0) renderHand();
+        return;
+    }
     if (myHandData.length > 0) {
         updateHandLayoutOverlap();
     }
@@ -393,6 +412,7 @@ function resetLocalGameUI() {
     clearArmedCard();
     hasPassedThisRound = false;
     wasMyTurn = false;
+    shouldAnimateDeal = false;
     currentPhase = 'waiting';
     passDirection = 0;
     myHandData = [];
@@ -766,8 +786,12 @@ socket.on('passedCardsReceived', (cards) => {
 
 socket.on('trickResolved', ({ winnerId, points, hasQS, hasJD }) => {
     animateTrickCollect(winnerId);
+    if (hasQS) {
+        triggerTableShake();
+    }
     if (points !== 0) {
         showScoreFloat(winnerId, points, hasQS, hasJD);
+        triggerSeatReaction(winnerId, points < 0 ? 'bonus-react' : 'hit-react');
     }
 });
 
@@ -795,7 +819,11 @@ socket.on('gameState', (state) => {
 });
 
 socket.on('yourHand', (hand) => {
+    const isFreshDeal = Array.isArray(hand) && hand.length === 13 && myHandData.length < 13;
     myHandData = hand;
+    if (isFreshDeal) {
+        shouldAnimateDeal = true;
+    }
     clearArmedCard();
     renderHand();
 });
@@ -1332,6 +1360,36 @@ function animateTrickCollect(winnerId) {
     });
 }
 
+function triggerTableShake() {
+    if (!tableEl) return;
+    if (tableShakeTimer) clearTimeout(tableShakeTimer);
+    tableEl.classList.remove('impact-shake');
+    void tableEl.offsetWidth;
+    tableEl.classList.add('impact-shake');
+    tableShakeTimer = setTimeout(() => {
+        tableEl.classList.remove('impact-shake');
+        tableShakeTimer = null;
+    }, 450);
+}
+
+function triggerSeatReaction(playerId, reactionClass) {
+    const posId = getPositionId(playerId);
+    const el = document.getElementById(posId);
+    const container = el ? (el.querySelector('.avatar-container') || el.querySelector('.me-badge')) : null;
+    if (!container) return;
+
+    if (seatReactTimers.has(posId)) {
+        clearTimeout(seatReactTimers.get(posId));
+    }
+    container.classList.remove('hit-react', 'bonus-react');
+    void container.offsetWidth;
+    container.classList.add(reactionClass);
+    seatReactTimers.set(posId, setTimeout(() => {
+        container.classList.remove('hit-react', 'bonus-react');
+        seatReactTimers.delete(posId);
+    }, 520));
+}
+
 function showScoreFloat(winnerId, points, hasQS, hasJD) {
     const posId = getPositionId(winnerId);
     const winnerEl = document.getElementById(posId);
@@ -1342,13 +1400,13 @@ function showScoreFloat(winnerId, points, hasQS, hasJD) {
     badge.className = 'score-float';
     if (points < 0) {
         badge.classList.add('bonus');
-        badge.textContent = hasJD ? `${points} ♦J` : String(points);
+        badge.textContent = hasJD ? `✨ ${points} ♦J` : `✨ ${points}`;
     } else if (hasQS || points >= 13) {
         badge.classList.add('penalty-big');
-        badge.textContent = `+${points}${hasQS ? ' ♠Q' : ''}`;
+        badge.textContent = `😱 +${points}${hasQS ? ' ♠Q' : ''}`;
     } else {
         badge.classList.add('penalty');
-        badge.textContent = `+${points}`;
+        badge.textContent = `💔 +${points}`;
     }
 
     anchor.appendChild(badge);
@@ -1377,6 +1435,7 @@ socket.on('effect', (data) => {
         heartBreakEffectEl.classList.remove('hidden');
     } else if (data.type === 'queenSpades') {
         if (window.HeartsSound) window.HeartsSound.playQueenSpades();
+        triggerTableShake();
         qsEffectEl.classList.remove('hidden');
     } else {
         effectOverlay.classList.add('hidden');
@@ -1388,7 +1447,7 @@ socket.on('effect', (data) => {
         heartBreakEffectEl.classList.add('hidden');
         effectOverlay.classList.add('hidden');
         effectTimer = null;
-    }, 2500);
+    }, 1800);
 });
 
 socket.on('shootTheMoonOption', () => {
@@ -1574,20 +1633,14 @@ function renderSeats(players, gameState, roomInfo) {
             if (backContainer && posId !== 'player-me') {
                 backContainer.innerHTML = '';
                 if (typeof p.cardCount === 'number' && p.cardCount > 0) {
-                    const fanCount = Math.min(5, p.cardCount);
-                    const fan = document.createElement('div');
-                    fan.className = 'mini-fan';
-                    for (let i = 0; i < fanCount; i++) {
-                        const mini = document.createElement('div');
-                        mini.className = 'mini-card-back';
-                        const offset = fanCount > 1 ? ((i / (fanCount - 1)) - 0.5) * 18 : 0;
-                        mini.style.setProperty('--mini-rot', `${offset.toFixed(1)}deg`);
-                        fan.appendChild(mini);
-                    }
                     const badge = document.createElement('span');
                     badge.className = 'card-back-badge';
-                    badge.textContent = String(p.cardCount);
-                    backContainer.appendChild(fan);
+                    const icon = document.createElement('span');
+                    icon.className = 'card-count-icon';
+                    const countSpan = document.createElement('span');
+                    countSpan.textContent = String(p.cardCount);
+                    badge.appendChild(icon);
+                    badge.appendChild(countSpan);
                     backContainer.appendChild(badge);
                 }
             }
@@ -1745,8 +1798,6 @@ function renderTrick(trick) {
         }
     }
 
-    const posRotations = { bottom: '-1.5deg', left: '-2.5deg', top: '1.5deg', right: '2.5deg' };
-
     trick.forEach((play, idx) => {
         const key = desiredKeys[idx];
         const relativeIndex = (play.playerId - base + 4) % 4;
@@ -1760,7 +1811,6 @@ function renderTrick(trick) {
             cardEl = createCardElement(play.card);
             cardEl.classList.add('trick-card');
             cardEl.dataset.trickKey = key;
-            cardEl.style.setProperty('--trick-rot', posRotations[pos] || '0deg');
             trickAreaEl.appendChild(cardEl);
         }
         cardEl.dataset.pos = pos;
@@ -1838,21 +1888,21 @@ function renderHand() {
         clearArmedCard();
     }
 
-    let playableOrder = 0;
-    const totalCards = myHandData.length;
-    const isNarrow = window.innerWidth <= 640;
-    const maxAngle = isNarrow ? 2.2 : Math.min(6.5, totalCards * 0.55);
-    const maxArcDrop = isNarrow ? 3 : Math.min(10, totalCards * 0.8);
+    const animateDeal = shouldAnimateDeal;
+    shouldAnimateDeal = false;
 
     myHandData.forEach((card, idx) => {
         const cardEl = createCardElement(card);
         const key = cardKey(card);
 
-        const norm = totalCards > 1 ? ((idx / (totalCards - 1)) * 2 - 1) : 0; // -1 .. +1
-        const rotDeg = norm * maxAngle;
-        const arcY = norm * norm * maxArcDrop;
-        cardEl.style.setProperty('--card-rot', `${rotDeg.toFixed(2)}deg`);
-        cardEl.style.setProperty('--card-arc-y', `${arcY.toFixed(1)}px`);
+        if (idx > 0 && card.suit !== myHandData[idx - 1].suit) {
+            cardEl.classList.add('suit-gap');
+        }
+
+        if (animateDeal) {
+            cardEl.classList.add('card-deal-in');
+            cardEl.style.setProperty('--deal-delay', `${idx * 22}ms`);
+        }
 
         if (newlyReceivedKeys.has(key)) {
             cardEl.classList.add('card-new');
@@ -1875,8 +1925,6 @@ function renderHand() {
             const check = evaluateCardLegality(card);
             if (check.ok) {
                 cardEl.classList.add('card-playable');
-                cardEl.style.setProperty('--shimmer-delay', `${(playableOrder * 0.18).toFixed(2)}s`);
-                playableOrder += 1;
                 if (armedCardKey === key) {
                     cardEl.classList.add('card-armed');
                 }

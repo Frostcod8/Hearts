@@ -940,22 +940,10 @@ button:disabled {
 }
 
 #turn-banner.my-turn {
-    background: linear-gradient(135deg, #fff3a1 0%, #f0b429 100%);
+    background: #f5c542;
     color: #1a1506;
-    border-color: #fff8cc;
-    box-shadow: 0 0 16px rgba(240, 180, 41, 0.65), 0 0 32px rgba(240, 180, 41, 0.25);
-    animation: turnPulse 1.7s ease-in-out infinite;
-}
-
-@keyframes turnPulse {
-    0%, 100% {
-        transform: scale(1);
-        box-shadow: 0 0 12px rgba(240, 180, 41, 0.55), 0 0 24px rgba(240, 180, 41, 0.2);
-    }
-    50% {
-        transform: scale(1.035);
-        box-shadow: 0 0 20px rgba(255, 238, 128, 0.9), 0 0 38px rgba(240, 180, 41, 0.42);
-    }
+    border-color: #ffe082;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
 #turn-timer {
@@ -1022,15 +1010,6 @@ button:disabled {
     justify-content: center;
     align-items: center;
     z-index: 0;
-}
-
-.table-crest {
-    font-family: var(--font-display);
-    font-size: clamp(22px, 3vw, 34px);
-    letter-spacing: 0.45em;
-    padding-left: 0.45em;
-    color: rgba(230, 190, 96, 0.08);
-    user-select: none;
 }
 
 /* Waiting Room Host Panel */
@@ -1222,20 +1201,20 @@ button:disabled {
 }
 
 .active-turn .avatar-container {
-    border-color: rgba(250, 224, 125, 0.72);
-    box-shadow: 0 0 20px rgba(240, 180, 41, 0.35), 0 8px 20px rgba(0, 0, 0, 0.32);
+    border-color: #f5c542;
+    box-shadow: 0 0 0 2px rgba(245, 197, 66, 0.35), 0 6px 16px rgba(0, 0, 0, 0.3);
 }
 
 .avatar-img {
-    width: 54px;
-    height: 54px;
+    width: 52px;
+    height: 52px;
     border-radius: 50%;
     object-fit: cover;
-    border: 2.5px solid rgba(255, 250, 236, 0.85);
-    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+    border: 2px solid rgba(255, 250, 236, 0.85);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
     margin-bottom: 4px;
     background: #ece6d8;
-    transition: border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease;
+    transition: border-color 0.2s ease, opacity 0.2s ease;
 }
 
 .avatar-img.small {
@@ -1245,18 +1224,7 @@ button:disabled {
 }
 
 .active-turn .avatar-img {
-    border-color: #fff3a1;
-    box-shadow: 0 0 0 3px rgba(250, 224, 125, 0.4), 0 0 20px rgba(240, 180, 41, 0.9);
-    animation: avatarTurnGlow 1.8s ease-in-out infinite;
-}
-
-@keyframes avatarTurnGlow {
-    0%, 100% {
-        box-shadow: 0 0 0 2px rgba(250, 224, 125, 0.35), 0 0 14px rgba(240, 180, 41, 0.7);
-    }
-    50% {
-        box-shadow: 0 0 0 5px rgba(255, 243, 161, 0.55), 0 0 26px rgba(240, 180, 41, 1);
-    }
+    border-color: #f5c542;
 }
 
 .disconnected .avatar-img {
@@ -1296,46 +1264,35 @@ button:disabled {
     cursor: pointer;
 }
 
-/* Opponent Mini Card-Back Fan */
+/* Clean Opponent Card Count Pill (Dou Dizhu style) */
 .card-back-container {
-    margin-top: 6px;
+    margin-top: 5px;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
 }
 
-.mini-fan {
-    display: inline-flex;
-    align-items: center;
-    height: 26px;
-    padding: 0 3px;
-}
-
-.mini-card-back {
-    width: 17px;
-    height: 24px;
-    border-radius: 3px;
-    background:
-        repeating-linear-gradient(45deg, rgba(230, 190, 96, 0.25) 0 2px, transparent 2px 4px),
-        linear-gradient(155deg, #1f3b6e 0%, #102142 100%);
-    border: 1px solid rgba(255, 250, 236, 0.85);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
-    margin-left: -9px;
-    transform: rotate(var(--mini-rot, 0deg));
-}
-
-.mini-card-back:first-child {
-    margin-left: 0;
+.card-count-icon {
+    display: inline-block;
+    width: 14px;
+    height: 19px;
+    border-radius: 2.5px;
+    background: linear-gradient(155deg, #244a85 0%, #15305c 100%);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 .card-back-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     background: rgba(5, 20, 12, 0.68);
-    border: 1px solid rgba(230, 190, 96, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.22);
     color: var(--ivory);
     border-radius: 10px;
-    padding: 2px 7px;
-    font-size: 11px;
-    font-weight: 800;
+    padding: 2px 8px;
+    font-size: 12px;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
 }
 
@@ -1368,45 +1325,43 @@ button:disabled {
 }
 
 /* ============================================================
-   Playing Cards & AAA Legal Highlight System
+   Playing Cards — Microsoft Hearts / Dou Dizhu Clarity Style
    ============================================================ */
 .card {
     width: var(--card-width);
     height: var(--card-height);
-    background: linear-gradient(165deg, #ffffff 0%, #fcfaf5 65%, #f2ece0 100%);
-    border-radius: 10px;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.96),
-        inset 0 0 0 1px rgba(180, 168, 145, 0.22),
-        0 4px 10px rgba(0, 0, 0, 0.34);
+    background: #ffffff;
+    border-radius: 9px;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.28);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 6px;
+    padding: 6px 7px;
     font-weight: 800;
-    font-size: 17px;
+    font-size: 19px;
     cursor: pointer;
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-                box-shadow 0.24s ease,
-                filter 0.24s ease,
-                border-color 0.24s ease;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 0.16s ease,
+                background-color 0.16s ease,
+                filter 0.16s ease,
+                border-color 0.16s ease;
     position: relative;
     flex-shrink: 0;
-    border: 1px solid #d7d0c0;
+    border: 1.5px solid #cfd4d0;
     overflow: hidden;
-    z-index: 2;
-    transform-origin: center 120%;
 }
 
-.card.red { color: var(--crimson); }
-.card.black { color: var(--ink); }
+.card.red { color: #d32f2f; }
+.card.black { color: #1a1e24; }
 
 .card.card-qs {
-    background: linear-gradient(165deg, #ffffff 0%, #f9f6fb 68%, #ebe6f2 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #f7f4fb 100%);
+    border-color: #b7aed1;
 }
 
 .card.card-jd {
-    background: linear-gradient(165deg, #fffef8 0%, #fcf6e3 68%, #f4e6c2 100%);
+    background: linear-gradient(180deg, #fffef7 0%, #fbf3dc 100%);
+    border-color: #dfc378;
 }
 
 .card .corner-top,
@@ -1420,6 +1375,7 @@ button:disabled {
     align-self: flex-start;
     line-height: 1.02;
     letter-spacing: -0.04em;
+    text-align: center;
 }
 
 .card .corner-bottom {
@@ -1427,204 +1383,117 @@ button:disabled {
     transform: rotate(180deg);
     line-height: 1.02;
     letter-spacing: -0.04em;
+    text-align: center;
 }
 
 .card .center-suit {
     position: absolute;
-    top: 50%;
-    left: 50%;
+    top: 52%;
+    left: 52%;
     transform: translate(-50%, -50%);
     font-size: 38px;
-    filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.7));
 }
 
-/* My Hand Fan Layout */
+/* Straight Level Hand Row (Zero Fanning — Maximum Readability) */
 .my-hand {
     display: flex;
     justify-content: center;
     align-items: flex-end;
     max-width: 100%;
-    padding-top: 38px;
+    padding-top: 30px;
     padding-bottom: 4px;
-    min-height: calc(var(--card-height) + 44px);
+    min-height: calc(var(--card-height) + 36px);
 }
 
 .my-hand .card {
     margin-right: var(--card-overlap);
-    transform: translateY(var(--card-arc-y, 0px)) rotate(var(--card-rot, 0deg));
+    transform: translateY(0);
+}
+
+.my-hand .card.suit-gap {
+    margin-left: 8px;
 }
 
 .my-hand .card:last-child {
     margin-right: 0;
 }
 
-/* Playable Card Highlight — Luminous Warm Gold + Staggered Shimmer */
+/* Crisp Deal-In Cascade Animation */
+.my-hand .card.card-deal-in {
+    animation: cardDealIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: var(--deal-delay, 0ms);
+}
+
+@keyframes cardDealIn {
+    from { opacity: 0; transform: translateY(24px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Legal Card Distinction (Calm, Crisp, Natural Left-to-Right Stacking) */
 .my-hand .card.card-playable {
-    transform: translateY(calc(var(--card-arc-y, 0px) - 16px)) rotate(var(--card-rot, 0deg));
-    border-color: #ffe082;
-    z-index: 8;
-    animation: playableCardGlow 2.3s ease-in-out infinite;
-}
-
-.my-hand .card.card-playable::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 3px;
-    background: linear-gradient(90deg, rgba(255, 213, 79, 0.25), #fff9c4, #ffd54f, rgba(255, 213, 79, 0.25));
-    z-index: 3;
-    pointer-events: none;
-}
-
-.my-hand .card.card-playable::after {
-    content: '';
-    position: absolute;
-    top: -40%;
-    left: -135%;
-    width: 72%;
-    height: 185%;
-    background: linear-gradient(
-        112deg,
-        transparent 0%,
-        rgba(255, 249, 196, 0.14) 34%,
-        rgba(255, 255, 255, 0.72) 50%,
-        rgba(255, 224, 102, 0.22) 66%,
-        transparent 100%
-    );
-    transform: skewX(-18deg);
-    animation: cardShimmer 3.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-    animation-delay: var(--shimmer-delay, 0s);
-    z-index: 3;
-    pointer-events: none;
-}
-
-@keyframes playableCardGlow {
-    0%, 100% {
-        box-shadow:
-            inset 0 0 10px rgba(255, 215, 64, 0.18),
-            0 0 0 2px rgba(255, 224, 102, 0.94),
-            0 0 14px rgba(255, 202, 40, 0.58),
-            0 0 28px rgba(255, 179, 0, 0.24),
-            0 12px 22px rgba(0, 0, 0, 0.44);
-    }
-    50% {
-        box-shadow:
-            inset 0 0 15px rgba(255, 235, 130, 0.3),
-            0 0 0 2.5px rgba(255, 245, 157, 1),
-            0 0 22px rgba(255, 213, 79, 0.86),
-            0 0 40px rgba(255, 193, 7, 0.4),
-            0 15px 26px rgba(0, 0, 0, 0.5);
-    }
-}
-
-@keyframes cardShimmer {
-    0%, 58% { left: -135%; opacity: 0; }
-    64% { opacity: 1; }
-    88% { left: 165%; opacity: 0.92; }
-    100% { left: 165%; opacity: 0; }
+    background: #ffffff;
+    border-color: #d6c387;
+    border-top: 3px solid #f5c542;
+    transform: translateY(-10px);
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.34);
 }
 
 .my-hand .card.card-playable:hover {
-    transform: translateY(-28px) rotate(0deg) scale(1.07);
-    border-color: #fff59d;
-    box-shadow:
-        inset 0 0 16px rgba(255, 241, 118, 0.35),
-        0 0 0 2.5px #fff59d,
-        0 0 26px rgba(255, 224, 102, 0.96),
-        0 0 46px rgba(255, 193, 7, 0.52),
-        0 20px 30px rgba(0, 0, 0, 0.54);
-    animation: none;
-    z-index: 32;
+    transform: translateY(-22px);
+    border-color: #f5c542;
+    box-shadow: 0 14px 24px rgba(0, 0, 0, 0.44);
 }
 
 /* Mobile 2-Tap Armed Card */
 .my-hand .card.card-armed {
-    transform: translateY(-30px) rotate(0deg) scale(1.08) !important;
-    border-color: #69f0ae !important;
-    box-shadow:
-        inset 0 0 16px rgba(105, 240, 174, 0.28),
-        0 0 0 2.5px #69f0ae,
-        0 0 24px rgba(0, 230, 118, 0.86),
-        0 0 44px rgba(0, 200, 83, 0.42),
-        0 20px 30px rgba(0, 0, 0, 0.54) !important;
-    animation: none !important;
-    z-index: 42 !important;
+    transform: translateY(-24px) !important;
+    border: 2px solid #00c853 !important;
+    box-shadow: 0 14px 24px rgba(0, 0, 0, 0.46) !important;
 }
 
-.my-hand .card.card-armed::before {
-    background: linear-gradient(90deg, rgba(105, 240, 174, 0.3), #b9f6ca, #00e676, rgba(105, 240, 174, 0.3));
-}
-
-/* Opaque Shadowed Disabled Cards (Zero Ghosting!) */
+/* Calm Opaque Shaded Disabled Cards — Top-Left Index Stays 100% Unobstructed */
 .my-hand .card.card-disabled {
     opacity: 1;
-    background: linear-gradient(165deg, #c1cbc4 0%, #a2aea6 100%);
-    border-color: rgba(24, 42, 30, 0.55);
-    filter: brightness(0.7) saturate(0.32);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
+    background: #b5beb8;
+    border-color: #6f7d74;
+    filter: brightness(0.78) saturate(0.45);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
     cursor: not-allowed;
-    transform: translateY(calc(var(--card-arc-y, 0px) + 5px)) rotate(var(--card-rot, 0deg));
-    z-index: 1;
+    transform: translateY(0);
 }
 
 .my-hand .card.card-disabled:hover {
-    transform: translateY(calc(var(--card-arc-y, 0px) + 5px)) rotate(var(--card-rot, 0deg));
-    z-index: 1;
+    transform: translateY(0);
 }
 
 .my-hand .card.card-locked {
     opacity: 1;
-    filter: brightness(0.8) saturate(0.55);
+    filter: brightness(0.84) saturate(0.6);
     cursor: default;
 }
 
+/* Dou Dizhu Style "起牌" Selection (Passing Phase) */
 .my-hand .card.card-selectable:hover {
-    transform: translateY(-16px) rotate(0deg) scale(1.04);
-    box-shadow: 0 0 0 2px rgba(129, 212, 250, 0.85), 0 12px 22px rgba(0, 0, 0, 0.42);
-    z-index: 20;
+    transform: translateY(-12px);
+    box-shadow: 0 10px 18px rgba(0, 0, 0, 0.36);
 }
 
 .my-hand .card.selected {
-    transform: translateY(-26px) rotate(0deg) scale(1.05) !important;
-    border-color: #4fc3f7;
-    box-shadow:
-        inset 0 0 14px rgba(79, 195, 247, 0.25),
-        0 0 0 2.5px #4fc3f7,
-        0 0 18px rgba(41, 182, 246, 0.8),
-        0 0 34px rgba(2, 136, 209, 0.35),
-        0 18px 26px rgba(0, 0, 0, 0.48);
-    z-index: 26;
+    transform: translateY(-22px) !important;
+    border: 2px solid #2196f3;
+    box-shadow: 0 12px 22px rgba(0, 0, 0, 0.42);
 }
 
-.my-hand .card.selected::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 3px;
-    background: linear-gradient(90deg, rgba(79, 195, 247, 0.25), #b3e5fc, #29b6f6, rgba(79, 195, 247, 0.25));
-    z-index: 3;
-    pointer-events: none;
-}
-
-/* Newly Passed Cards Badge */
+/* Newly Received Passed Cards Badge */
 .my-hand .card.card-new {
-    box-shadow:
-        inset 0 0 12px rgba(66, 165, 245, 0.25),
-        0 0 0 2px #4fc3f7,
-        0 0 16px rgba(41, 182, 246, 0.72),
-        0 10px 20px rgba(0, 0, 0, 0.4);
-    border-color: #4fc3f7;
+    border-color: #29b6f6;
 }
 
 .card-new-badge {
     position: absolute;
-    top: 4px;
-    right: 4px;
-    background: linear-gradient(135deg, #0288d1, #29b6f6);
+    bottom: 5px;
+    left: 5px;
+    background: #0288d1;
     color: white;
     font-size: 9px;
     font-weight: 800;
@@ -1633,7 +1502,6 @@ button:disabled {
     letter-spacing: 0.4px;
     z-index: 5;
     pointer-events: none;
-    box-shadow: 0 2px 6px rgba(2, 136, 209, 0.45);
 }
 
 /* ============================================================
@@ -1843,56 +1711,91 @@ button:disabled {
 .trick-card {
     position: absolute;
     cursor: default;
-    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.45);
-    transform: rotate(var(--trick-rot, 0deg));
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4);
 }
 
 .trick-card:hover {
-    transform: rotate(var(--trick-rot, 0deg));
+    transform: none;
 }
 
 .trick-card[data-pos="bottom"] {
     top: 86px;
     left: 106px;
-    animation: trickEnterBottom 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: trickEnterBottom 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .trick-card[data-pos="top"] {
     top: 2px;
     left: 106px;
-    animation: trickEnterTop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: trickEnterTop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .trick-card[data-pos="left"] {
     top: 44px;
     left: 26px;
-    animation: trickEnterLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: trickEnterLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .trick-card[data-pos="right"] {
     top: 44px;
     left: 186px;
-    animation: trickEnterRight 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: trickEnterRight 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes trickEnterBottom {
-    from { opacity: 0; transform: translateY(48px) scale(0.88) rotate(-4deg); }
-    to { opacity: 1; transform: translateY(0) scale(1) rotate(var(--trick-rot, -1deg)); }
+    from { opacity: 0; transform: translateY(44px) scale(0.92); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes trickEnterTop {
-    from { opacity: 0; transform: translateY(-48px) scale(0.88) rotate(4deg); }
-    to { opacity: 1; transform: translateY(0) scale(1) rotate(var(--trick-rot, 1.5deg)); }
+    from { opacity: 0; transform: translateY(-44px) scale(0.92); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes trickEnterLeft {
-    from { opacity: 0; transform: translateX(-56px) scale(0.88) rotate(-6deg); }
-    to { opacity: 1; transform: translateX(0) scale(1) rotate(var(--trick-rot, -2deg)); }
+    from { opacity: 0; transform: translateX(-50px) scale(0.92); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
 }
 
 @keyframes trickEnterRight {
-    from { opacity: 0; transform: translateX(56px) scale(0.88) rotate(6deg); }
-    to { opacity: 1; transform: translateX(0) scale(1) rotate(var(--trick-rot, 2deg)); }
+    from { opacity: 0; transform: translateX(50px) scale(0.92); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+/* Playful Dou Dizhu Style Impact & Seat Reactions */
+.table.impact-shake {
+    animation: tableImpactShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes tableImpactShake {
+    0%, 100% { transform: translate(0, 0); }
+    20% { transform: translate(-5px, 3px); }
+    40% { transform: translate(5px, -3px); }
+    60% { transform: translate(-3px, 2px); }
+    80% { transform: translate(3px, -1px); }
+}
+
+.avatar-container.hit-react,
+.me-badge.hit-react {
+    animation: seatHitWobble 0.48s ease-out;
+}
+
+.avatar-container.bonus-react,
+.me-badge.bonus-react {
+    animation: seatBonusBounce 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes seatHitWobble {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    45% { transform: translateX(6px); }
+    70% { transform: translateX(-3px); }
+}
+
+@keyframes seatBonusBounce {
+    0%, 100% { transform: scale(1); }
+    35% { transform: scale(1.12); }
+    70% { transform: scale(0.97); }
 }
 
 .trick-card.collecting {
@@ -1952,7 +1855,7 @@ button:disabled {
 #qs-effect,
 #heart-break-effect {
     text-align: center;
-    animation: effectPop 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    animation: effectPop 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .qs-card {
@@ -2140,10 +2043,10 @@ button:disabled {
 .toast-info { background: linear-gradient(135deg, #135496, #257ad1); }
 
 @media (prefers-reduced-motion: reduce) {
-    .my-hand .card.card-playable,
-    .my-hand .card.card-playable::after,
-    .active-turn .avatar-img,
-    #turn-banner.my-turn,
+    .my-hand .card.card-deal-in,
+    .table.impact-shake,
+    .avatar-container.hit-react,
+    .avatar-container.bonus-react,
     .trick-card {
         animation: none !important;
     }
@@ -2232,10 +2135,6 @@ button:disabled {
         max-width: 76px;
     }
 
-    .mini-fan {
-        display: none;
-    }
-
     .top { top: 8px; }
     .left { left: 6px; top: 38%; }
     .right { right: 6px; top: 38%; }
@@ -2271,9 +2170,13 @@ button:disabled {
         font-size: 28px;
     }
 
+    .my-hand .card.suit-gap {
+        margin-left: 0;
+    }
+
     .my-hand {
-        padding-top: 30px;
-        min-height: calc(var(--card-height) + 34px);
+        padding-top: 24px;
+        min-height: calc(var(--card-height) + 28px);
     }
 
     .bottom-bar {
@@ -2311,8 +2214,7 @@ button:disabled {
         --card-height: 76px;
     }
 
-    .desktop-scoreboard,
-    .mini-fan {
+    .desktop-scoreboard {
         display: none;
     }
 
