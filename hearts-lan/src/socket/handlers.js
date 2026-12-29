@@ -28,6 +28,24 @@ const {
     detectClimaxPlay,
     sanitizeDanmaku
 } = require('../game/social');
+const {
+    getEloTier,
+    computeCosmetics,
+    calculateFourPlayerElo,
+    createMatchStats,
+    ensurePlayerMatchStat,
+    recordTrickStats,
+    recordMoonBlockedStat,
+    recordRoundEndStats,
+    assignMatchTitles,
+    getTopHighlights
+} = require('../game/rivalry');
+const {
+    createRoundReviewLog,
+    recordPlayForReview,
+    attachTrickOutcomeToReview,
+    buildRoundReview
+} = require('../game/review');
 
 function logError(context, error, details = {}) {
     console.error(`[ERROR] ${context}:`, error?.message || error, details);
@@ -105,14 +123,15 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         if (isGuest) return;
         try {
             const row = await db.get(
-                'SELECT username, wins, games_played, shoot_moons, busts FROM users WHERE username = ?',
+                'SELECT username, wins, games_played, shoot_moons, busts, COALESCE(elo, 1200) AS elo FROM users WHERE username = ?',
                 [username]
             );
             if (!row) return;
 
+            const elo = Number.isFinite(Number(row.elo)) ? Number(row.elo) : 1200;
             const rankRow = await db.get(
-                'SELECT COUNT(*) + 1 AS rank FROM users WHERE wins > ?',
-                [row.wins]
+                'SELECT COUNT(*) + 1 AS rank FROM users WHERE COALESCE(elo, 1200) > ?',
+                [elo]
             );
 
             const payload = {
@@ -120,7 +139,9 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 wins: row.wins,
                 games_played: row.games_played,
                 shoot_moons: row.shoot_moons,
-                busts: row.busts
+                busts: row.busts,
+                elo,
+                tier: getEloTier(elo)
             };
 
             if (typeof targetSocketIdOrSocket === 'string') {
@@ -136,16 +157,86 @@ function registerSocketHandlers({ io, db, rooms, config }) {
     async function loadAvatarIntoSeat(room, username, isGuest = false) {
         if (isGuest) return;
         try {
-            const row = await db.get('SELECT avatar FROM users WHERE username = ?', [username]);
-            if (row && row.avatar) {
+            const [row, agg] = await Promise.all([
+                db.get(
+                    'SELECT avatar, wins, shoot_moons, COALESCE(elo, 1200) AS elo FROM users WHERE username = ?',
+                    [username]
+                ),
+                db.get(
+                    'SELECT COALESCE(SUM(qs_fed), 0) AS qs_fed_total, COALESCE(SUM(moon_blocked), 0) AS moon_blocked_total FROM rivalry_stats WHERE from_user = ?',
+                    [username]
+                ).catch(() => null)
+            ]);
+            if (row) {
                 const seated = room.findPlayerByUsername(username);
                 if (seated) {
-                    seated.avatar = row.avatar;
-                    io.to(room.id).emit('roomState', room.getRoomState());
+                    const nextAvatar = row.avatar || seated.avatar;
+                    const nextElo = Number.isFinite(Number(row.elo)) ? Number(row.elo) : 1200;
+                    const nextCosmetics = computeCosmetics({
+                        wins: row.wins,
+                        shoot_moons: row.shoot_moons,
+                        elo: nextElo,
+                        qs_fed_total: agg?.qs_fed_total || 0,
+                        moon_blocked_total: agg?.moon_blocked_total || 0
+                    });
+                    const changed =
+                        nextAvatar !== seated.avatar ||
+                        nextElo !== seated.elo ||
+                        JSON.stringify(nextCosmetics) !== JSON.stringify(seated.cosmetics);
+
+                    seated.avatar = nextAvatar;
+                    seated.elo = nextElo;
+                    seated.cosmetics = nextCosmetics;
+
+                    if (changed) {
+                        io.to(room.id).emit('roomState', room.getRoomState());
+                        if (room.status === 'playing') {
+                            io.to(room.id).emit('gameState', room.getPublicState());
+                        }
+                    }
                 }
             }
         } catch (err) {
             logError('loadAvatarIntoSeat', err, { username, roomId: room.id });
+        }
+    }
+
+    async function emitRivalryBannerIfAny(room) {
+        try {
+            const humans = room.players
+                .filter(p => p && !p.isBot && !p.isGuest)
+                .map(p => p.username);
+            if (humans.length < 2) return;
+
+            const placeholders = humans.map(() => '?').join(',');
+            const row = await db.get(
+                `SELECT from_user, to_user, qs_fed, hearts_fed, moon_blocked, matches_together
+                 FROM rivalry_stats
+                 WHERE from_user IN (${placeholders}) AND to_user IN (${placeholders})
+                   AND (qs_fed > 0 OR moon_blocked > 0)
+                 ORDER BY (qs_fed * 3 + moon_blocked * 4) DESC, hearts_fed DESC
+                 LIMIT 1`,
+                [...humans, ...humans]
+            );
+            if (!row || rooms[room.id] !== room || room.status !== 'playing') return;
+
+            const textZh = row.qs_fed > 0
+                ? `🔥 宿敌重逢！${row.from_user} 历史累计给 ${row.to_user} 喂过 ${row.qs_fed} 次 ♠Q${row.moon_blocked > 0 ? `，还断月 ${row.moon_blocked} 次` : ''}！`
+                : `🔥 恩怨局！${row.from_user} 曾 ${row.moon_blocked} 次残忍打断 ${row.to_user} 的射月！`;
+            const textEn = row.qs_fed > 0
+                ? `🔥 Nemeses reunited! ${row.from_user} has fed ${row.to_user} ♠Q ${row.qs_fed}x historically!`
+                : `🔥 Rivalry alert! ${row.from_user} has shattered ${row.to_user}'s Moon ${row.moon_blocked}x!`;
+
+            io.to(room.id).emit('rivalryBanner', {
+                fromUser: row.from_user,
+                toUser: row.to_user,
+                qsFed: row.qs_fed,
+                moonBlocked: row.moon_blocked,
+                textZh,
+                textEn
+            });
+        } catch (err) {
+            logError('emitRivalryBannerIfAny', err, { roomId: room.id });
         }
     }
 
@@ -245,10 +336,12 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         if (!actor) return;
 
         if (actor.isBot || actor.isAutoPlay) {
+            room.turnStartedAt = null;
             room.scheduleTimer(() => executeAiPlayForActor(room, actor), config.botThinkDelayMs);
             return;
         }
 
+        room.turnStartedAt = Date.now();
         if (config.turnTimeoutMs > 0) {
             room.scheduleTurnTimer(() => {
                 if (rooms[room.id] !== room || room.status !== 'playing' || room.gamePhase !== 'playing') {
@@ -310,7 +403,16 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         room.tricksPlayed = 0;
         room.moonShooterId = null;
         room.moonThreat = null;
+        room.lastRoundMoonShooter = null;
         room.roundMemory = createRoundMemory();
+        room.roundReviewLog = createRoundReviewLog();
+
+        if (room.roundNumber === 0) {
+            room.matchStats = createMatchStats();
+            room.lastRoundReview = null;
+            room.readyNextSet.clear();
+            emitRivalryBannerIfAny(room);
+        }
 
         for (let i = 0; i < 52; i++) {
             room.players[i % 4].hand.push(room.deck[i]);
@@ -385,6 +487,31 @@ function registerSocketHandlers({ io, db, rooms, config }) {
 
         const leadSuit = room.currentTrick.length > 0 ? room.currentTrick[0].card.suit : null;
         const playedCard = validation.card;
+        const handBefore = [...player.hand];
+        const currentTrickBefore = [...room.currentTrick];
+
+        if (!player.isBot && socket && room.turnStartedAt) {
+            const elapsed = Math.min(60000, Math.max(100, Date.now() - room.turnStartedAt));
+            const stat = ensurePlayerMatchStat(room.matchStats, player.username);
+            stat.totalTurnMs += elapsed;
+            stat.turnsTaken += 1;
+        }
+        room.turnStartedAt = null;
+
+        recordPlayForReview({
+            reviewLog: room.roundReviewLog,
+            player,
+            handBefore,
+            chosenCard: playedCard,
+            currentTrickBefore,
+            heartsBroken: room.heartsBroken,
+            tricksPlayed: room.tricksPlayed,
+            players: room.players,
+            roundMemory: room.roundMemory,
+            jackOfDiamonds: room.rules.jackOfDiamonds,
+            moonThreat: room.moonThreat
+        });
+
         player.hand = player.hand.filter(
             c => !(c.suit === playedCard.suit && c.rank === playedCard.rank)
         );
@@ -442,6 +569,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 let penaltyPoints = 0;
                 let hasQS = false;
                 let hasJD = false;
+                const trickSnapshotWithPlayer = [];
                 const trickSnapshot = room.currentTrick.map(play => {
                     netPoints += getCardPoints(play.card, { jackOfDiamonds: room.rules.jackOfDiamonds });
                     penaltyPoints += getCardPenaltyPoints(play.card);
@@ -449,6 +577,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     if (room.rules.jackOfDiamonds && play.card.suit === 'D' && play.card.rank === 'J') hasJD = true;
                     winner.takenCards.push(play.card);
                     const p = room.players[play.playerId];
+                    trickSnapshotWithPlayer.push({ player: p, card: play.card });
                     return {
                         playerId: play.playerId,
                         name: p ? p.name : `Seat ${play.playerId + 1}`,
@@ -466,16 +595,38 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     points: netPoints
                 };
 
+                recordTrickStats({
+                    matchStats: room.matchStats,
+                    trickSnapshot: trickSnapshotWithPlayer,
+                    winner,
+                    netPoints,
+                    roundNumber: room.roundNumber,
+                    trickNumber: room.tricksPlayed,
+                    leadSuit: trickLeadSuit
+                });
+
                 const prevThreat = room.moonThreat;
                 const nextThreat = evaluateMoonThreat(room.players);
                 room.moonThreat = nextThreat;
+                let brokeMoonByWinner = false;
                 if (prevThreat && !nextThreat && winnerId !== prevThreat.seatId && penaltyPoints > 0) {
+                    brokeMoonByWinner = true;
+                    const threatPlayer = room.players[prevThreat.seatId];
+                    recordMoonBlockedStat(room.matchStats, winner, threatPlayer, room.roundNumber, room.tricksPlayed);
                     io.to(room.id).emit('moonBlocked', {
                         blockerId: winnerId,
                         blockerName: winner.name,
                         targetName: prevThreat.name
                     });
                 }
+
+                attachTrickOutcomeToReview(
+                    room.roundReviewLog,
+                    room.tricksPlayed,
+                    winnerId,
+                    penaltyPoints,
+                    brokeMoonByWinner
+                );
 
                 io.to(room.id).emit('trickResolved', {
                     winnerId,
@@ -665,6 +816,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         if (!room.isFull() || room.status !== 'playing') return;
 
         const shooter = room.players.find(p => p && p.penaltyPoints === 26);
+        room.lastRoundMoonShooter = shooter || null;
         if (shooter) {
             shooter.shotMoonInMatch = true;
             room.gamePhase = 'moon_decision';
@@ -693,20 +845,100 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         }
     }
 
-    async function persistMatchResults(rankedResults) {
+    async function fetchEloMap(rankedResults) {
+        const usernames = rankedResults
+            .filter(e => e.username && !e.player?.isBot && !e.player?.isGuest)
+            .map(e => e.username);
+        const eloMap = {};
+        if (usernames.length === 0) return eloMap;
+        try {
+            const placeholders = usernames.map(() => '?').join(',');
+            const rows = await db.all(
+                `SELECT username, COALESCE(elo, 1200) AS elo FROM users WHERE username IN (${placeholders})`,
+                usernames
+            );
+            rows.forEach(r => {
+                eloMap[r.username] = Number.isFinite(Number(r.elo)) ? Number(r.elo) : 1200;
+            });
+        } catch (err) {
+            logError('fetchEloMap', err);
+        }
+        return eloMap;
+    }
+
+    async function persistMatchResults(rankedResults, eloCalc, matchStats) {
         for (const entry of rankedResults) {
             if (!entry.username || entry.player?.isBot || entry.player?.isGuest) continue;
+            const eloChange = eloCalc && eloCalc.applied && eloCalc.changes[entry.username]
+                ? eloCalc.changes[entry.username]
+                : null;
             try {
+                if (eloChange) {
+                    await db.run(
+                        'UPDATE users SET games_played = games_played + 1, wins = wins + ?, busts = busts + ?, elo = ? WHERE username = ?',
+                        [entry.isWinner ? 1 : 0, entry.isBust ? 1 : 0, eloChange.after, entry.username]
+                    );
+                } else {
+                    await db.run(
+                        'UPDATE users SET games_played = games_played + 1, wins = wins + ?, busts = busts + ? WHERE username = ?',
+                        [entry.isWinner ? 1 : 0, entry.isBust ? 1 : 0, entry.username]
+                    );
+                }
                 await db.run(
-                    'UPDATE users SET games_played = games_played + 1, wins = wins + ?, busts = busts + ? WHERE username = ?',
-                    [entry.isWinner ? 1 : 0, entry.isBust ? 1 : 0, entry.username]
-                );
-                await db.run(
-                    'INSERT INTO match_history (username, score, rank, shot_moon) VALUES (?, ?, ?, ?)',
-                    [entry.username, entry.score, entry.rank, entry.shotMoon ? 1 : 0]
+                    'INSERT INTO match_history (username, score, rank, shot_moon, elo_change) VALUES (?, ?, ?, ?, ?)',
+                    [entry.username, entry.score, entry.rank, entry.shotMoon ? 1 : 0, eloChange ? eloChange.delta : 0]
                 );
             } catch (err) {
                 logError('persistMatchResults', err, { username: entry.username });
+            }
+        }
+
+        // Persist friend rivalry stats only when >=2 registered humans played together
+        const registeredHumans = rankedResults
+            .filter(e => e.username && !e.player?.isBot && !e.player?.isGuest)
+            .map(e => e.username);
+        if (registeredHumans.length < 2) return;
+
+        const pairMap = new Map();
+        const ensurePair = (fromUser, toUser) => {
+            const key = `${fromUser}\u0000${toUser}`;
+            if (!pairMap.has(key)) {
+                pairMap.set(key, { fromUser, toUser, qsFed: 0, heartsFed: 0, moonBlocked: 0, matchesTogether: 0 });
+            }
+            return pairMap.get(key);
+        };
+
+        for (let i = 0; i < registeredHumans.length; i++) {
+            for (let j = 0; j < registeredHumans.length; j++) {
+                if (i === j) continue;
+                ensurePair(registeredHumans[i], registeredHumans[j]).matchesTogether = 1;
+            }
+        }
+
+        const deltas = (matchStats && Array.isArray(matchStats.rivalryDeltas)) ? matchStats.rivalryDeltas : [];
+        deltas.forEach(d => {
+            if (!d.fromUser || !d.toUser || d.fromUser === d.toUser) return;
+            const pair = ensurePair(d.fromUser, d.toUser);
+            pair.qsFed += d.qsFed || 0;
+            pair.heartsFed += d.heartsFed || 0;
+            pair.moonBlocked += d.moonBlocked || 0;
+        });
+
+        for (const p of pairMap.values()) {
+            try {
+                await db.run(
+                    `INSERT INTO rivalry_stats (from_user, to_user, qs_fed, hearts_fed, moon_blocked, matches_together, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                     ON CONFLICT(from_user, to_user) DO UPDATE SET
+                        qs_fed = qs_fed + excluded.qs_fed,
+                        hearts_fed = hearts_fed + excluded.hearts_fed,
+                        moon_blocked = moon_blocked + excluded.moon_blocked,
+                        matches_together = matches_together + excluded.matches_together,
+                        updated_at = CURRENT_TIMESTAMP`,
+                    [p.fromUser, p.toUser, p.qsFed, p.heartsFed, p.moonBlocked, p.matchesTogether]
+                );
+            } catch (err) {
+                logError('persistRivalryStats', err, { fromUser: p.fromUser, toUser: p.toUser });
             }
         }
     }
@@ -715,6 +947,10 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         if (!room.isFull() || room.status !== 'playing') return;
 
         room.clearTurnTimer();
+        recordRoundEndStats(room.matchStats, room.players, room.lastRoundMoonShooter, room.roundNumber);
+        room.lastRoundReview = buildRoundReview(room.roundReviewLog, room.players, room.roundNumber);
+        io.to(room.id).emit('roundReview', room.lastRoundReview);
+
         let gameOver = false;
         room.players.forEach(p => {
             p.score += p.roundScore;
@@ -735,19 +971,54 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             room.gamePhase = 'finished';
 
             const rankedResults = rankPlayers(room.players, room.rules.targetScore);
-            const publicResults = rankedResults.map(entry => ({
-                name: entry.name,
-                username: entry.username,
-                score: entry.score,
-                rank: entry.rank,
-                isWinner: entry.isWinner,
-                isBot: Boolean(entry.player?.isBot)
-            }));
+            const eloMap = await fetchEloMap(rankedResults);
+            const eloCalc = calculateFourPlayerElo(rankedResults, eloMap, {
+                aiDifficulty: room.rules.aiDifficulty
+            });
+            const titles = assignMatchTitles(rankedResults, room.matchStats);
+            const highlights = getTopHighlights(room.matchStats, 2);
 
-            await persistMatchResults(rankedResults);
+            const publicResults = rankedResults.map(entry => {
+                const change = eloCalc.applied ? eloCalc.changes[entry.username] : null;
+                const baseElo = entry.player?.isBot
+                    ? (room.rules.aiDifficulty === 'casual' ? 1050 : 1250)
+                    : (eloMap[entry.username] ?? entry.player?.elo ?? 1200);
+                const eloAfter = change ? change.after : baseElo;
+                return {
+                    name: entry.name,
+                    username: entry.username,
+                    score: entry.score,
+                    rank: entry.rank,
+                    isWinner: entry.isWinner,
+                    isBot: Boolean(entry.player?.isBot),
+                    eloBefore: change ? change.before : baseElo,
+                    eloAfter,
+                    eloDelta: change ? change.delta : 0,
+                    tier: getEloTier(eloAfter),
+                    title: titles[entry.username] || null
+                };
+            });
+
+            await persistMatchResults(rankedResults, eloCalc, room.matchStats);
+
+            // Refresh seated humans' ELO & cosmetics for next match
+            for (const p of room.players) {
+                if (p && !p.isBot && !p.isGuest) {
+                    const change = eloCalc.applied ? eloCalc.changes[p.username] : null;
+                    if (change) p.elo = change.after;
+                    loadAvatarIntoSeat(room, p.username, false);
+                }
+            }
 
             io.to(room.id).emit('gameState', room.getPublicState());
             io.to(room.id).emit('gameOver', publicResults);
+            io.to(room.id).emit('matchSummary', {
+                roomName: room.name,
+                results: publicResults,
+                highlights,
+                eloApplied: eloCalc.applied,
+                lastRoundReview: room.lastRoundReview
+            });
 
             for (const p of room.players) {
                 if (p && !p.isBot && !p.isGuest && p.connected && p.socketId) {
@@ -1201,6 +1472,33 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             } catch (error) {
                 logError('startGame', error, { username, roomId });
                 socket.emit('error', 'Failed to start game');
+            }
+        });
+
+        socket.on('readyNextGame', () => {
+            try {
+                const { room, player } = findRoomAndPlayerBySocket(socket.id);
+                if (!room || !player) return;
+                if (room.status !== 'waiting' || !room.isFull()) return;
+
+                room.readyNextSet.add(player.username);
+                const humans = room.players.filter(p => p && !p.isBot && p.connected);
+                const allHumansReady = humans.length > 0 && humans.every(h => room.readyNextSet.has(h.username));
+
+                io.to(room.id).emit('readyNextUpdate', {
+                    readyUsers: Array.from(room.readyNextSet),
+                    readyCount: room.readyNextSet.size + room.botCount(),
+                    totalPlayers: 4,
+                    humanReady: room.readyNextSet.size,
+                    totalHumans: humans.length
+                });
+
+                if (allHumansReady) {
+                    room.readyNextSet.clear();
+                    scheduleAutoStart(room);
+                }
+            } catch (error) {
+                logError('readyNextGame', error, { username });
             }
         });
 

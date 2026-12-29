@@ -88,13 +88,17 @@ async function initSchema(db, dbPath) {
             wins INTEGER DEFAULT 0,
             shoot_moons INTEGER DEFAULT 0,
             busts INTEGER DEFAULT 0,
-            avatar TEXT
+            avatar TEXT,
+            elo INTEGER DEFAULT 1200
         )`
     );
 
-    const columns = await allAsync(db, 'PRAGMA table_info(users)');
-    if (!columns.some(col => col.name === 'avatar')) {
+    const userColumns = await allAsync(db, 'PRAGMA table_info(users)');
+    if (!userColumns.some(col => col.name === 'avatar')) {
         await execAsync(db, 'ALTER TABLE users ADD COLUMN avatar TEXT');
+    }
+    if (!userColumns.some(col => col.name === 'elo')) {
+        await execAsync(db, 'ALTER TABLE users ADD COLUMN elo INTEGER DEFAULT 1200');
     }
 
     await execAsync(
@@ -105,13 +109,37 @@ async function initSchema(db, dbPath) {
             match_date DATETIME DEFAULT CURRENT_TIMESTAMP,
             score INTEGER NOT NULL,
             rank INTEGER NOT NULL,
-            shot_moon BOOLEAN DEFAULT 0
+            shot_moon BOOLEAN DEFAULT 0,
+            elo_change INTEGER DEFAULT 0
+        )`
+    );
+
+    const historyColumns = await allAsync(db, 'PRAGMA table_info(match_history)');
+    if (!historyColumns.some(col => col.name === 'elo_change')) {
+        await execAsync(db, 'ALTER TABLE match_history ADD COLUMN elo_change INTEGER DEFAULT 0');
+    }
+
+    await execAsync(
+        db,
+        `CREATE TABLE IF NOT EXISTS rivalry_stats (
+            from_user TEXT NOT NULL,
+            to_user TEXT NOT NULL,
+            qs_fed INTEGER DEFAULT 0,
+            hearts_fed INTEGER DEFAULT 0,
+            moon_blocked INTEGER DEFAULT 0,
+            matches_together INTEGER DEFAULT 0,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (from_user, to_user)
         )`
     );
 
     await execAsync(
         db,
         'CREATE INDEX IF NOT EXISTS idx_match_history_username_date ON match_history(username, match_date DESC)'
+    );
+    await execAsync(
+        db,
+        'CREATE INDEX IF NOT EXISTS idx_rivalry_qs_fed ON rivalry_stats(qs_fed DESC, hearts_fed DESC)'
     );
 }
 

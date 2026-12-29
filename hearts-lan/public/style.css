@@ -2801,3 +2801,318 @@ button:disabled {
     .trick-card[data-pos="left"] { top: 28px; left: 14px; }
     .trick-card[data-pos="right"] { top: 28px; left: 132px; }
 }
+
+/* ============================================================
+   Phase 2: ELO Ladder, Rivalries, Cosmetics, AI Review & Share
+   ============================================================ */
+.leaderboard-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.lb-tab {
+    padding: 7px 6px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.lb-tab.active {
+    background: linear-gradient(135deg, rgba(244, 206, 106, 0.24), rgba(212, 162, 52, 0.16));
+    border-color: rgba(244, 206, 106, 0.6);
+    color: #ffe7a0;
+}
+
+.lb-tier {
+    font-size: 14px;
+    line-height: 1;
+}
+
+.lb-section-header {
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: var(--brass-bright);
+    background: rgba(244, 206, 106, 0.08) !important;
+    border-color: rgba(244, 206, 106, 0.2) !important;
+    padding: 5px 10px !important;
+}
+
+/* Unlockable Avatar Frames */
+.avatar-img.frame-emerald {
+    border-color: #34d399 !important;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.32), 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.avatar-img.frame-gold {
+    border-color: #f4ce6a !important;
+    box-shadow: 0 0 0 2px rgba(244, 206, 106, 0.42), 0 4px 14px rgba(212, 162, 52, 0.35);
+}
+
+.avatar-img.frame-grandmaster {
+    border-color: #fde047 !important;
+    box-shadow:
+        0 0 0 2.5px rgba(250, 204, 21, 0.55),
+        0 0 14px rgba(192, 132, 252, 0.45);
+}
+
+/* Pre-Match Rivalry Banner */
+.rivalry-banner {
+    position: absolute;
+    top: 52px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 120;
+    max-width: min(92vw, 560px);
+    padding: 7px 16px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(136, 19, 55, 0.92), rgba(76, 29, 149, 0.92));
+    border: 1px solid rgba(251, 207, 114, 0.65);
+    color: #fff8e7;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: center;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    animation: rivalrySlideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes rivalrySlideIn {
+    from { opacity: 0; transform: translate(-50%, -10px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* Profile Cosmetics & Rivalries */
+.profile-rivalry-section {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+    margin: 12px 0 14px;
+}
+
+.profile-cosmetics-card,
+.profile-rivalry-card {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    padding: 10px 12px;
+}
+
+.profile-sub-title {
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--brass-bright);
+    margin-bottom: 7px;
+}
+
+.profile-cosmetics-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.cosmetic-cardback-preview {
+    flex-shrink: 0;
+    display: inline-flex;
+}
+
+.cosmetic-cb-svg {
+    width: 28px;
+    height: 39px;
+    display: block;
+}
+
+.cosmetic-meta-text,
+.rivalry-line {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.88);
+}
+
+/* AI Round Review Card */
+.round-review-box {
+    margin: 12px 0;
+    padding: 11px 13px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.56);
+    border: 1px solid rgba(147, 197, 253, 0.28);
+    text-align: left;
+}
+
+.review-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: #93c5fd;
+    margin-bottom: 8px;
+}
+
+.review-acc-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.review-acc-chip {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+}
+
+.review-moments-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.review-moments-list li {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: rgba(241, 245, 249, 0.92);
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+}
+
+.review-tag {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 900;
+    padding: 1px 6px;
+    border-radius: 5px;
+    letter-spacing: 0.02em;
+}
+
+.review-tag.brilliant {
+    background: rgba(16, 185, 129, 0.24);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.5);
+}
+
+.review-tag.blunder {
+    background: rgba(239, 68, 68, 0.24);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.5);
+}
+
+/* Enhanced Game Over Settlement */
+.elo-status-note {
+    margin: -4px 0 10px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.68);
+}
+
+.settlement-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.settlement-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    text-align: left;
+}
+
+.settlement-name {
+    font-weight: 700;
+    font-size: 14.5px;
+}
+
+.mvp-title-pill {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(244, 206, 106, 0.16);
+    border: 1px solid rgba(244, 206, 106, 0.4);
+    color: #ffe599;
+}
+
+.settlement-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+}
+
+.settlement-score {
+    font-weight: 800;
+    font-size: 15px;
+}
+
+.elo-delta {
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.elo-delta.up { color: #6ee7b7; }
+.elo-delta.down { color: #fca5a5; }
+.elo-delta.flat { color: #cbd5e1; }
+
+.match-highlights {
+    margin: 12px 0 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(244, 206, 106, 0.08);
+    border: 1px solid rgba(244, 206, 106, 0.28);
+    text-align: left;
+}
+
+.highlights-title {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--brass-bright);
+    margin-bottom: 5px;
+}
+
+.highlight-line {
+    margin: 3px 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.scoreboard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.ready-next-btn {
+    background: linear-gradient(135deg, #16a34a, #0d9488) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(110, 231, 183, 0.5) !important;
+}
+
+.ready-next-btn.ready-done {
+    background: rgba(16, 185, 129, 0.24) !important;
+    color: #a7f3d0 !important;
+}
+
+.share-card-btn {
+    background: linear-gradient(135deg, #b45309, #d97706) !important;
+    color: #fffbeb !important;
+    border: 1px solid rgba(253, 224, 71, 0.45) !important;
+}
+
