@@ -1,7 +1,6 @@
 const {
-    SUITS,
     RANKS,
-    getCardPoints,
+    getCardPenaltyPoints,
     getLegalCards
 } = require('./rules');
 
@@ -11,6 +10,10 @@ const ACE_VALUE = RANKS.indexOf('A');   // 12
 
 function isQueenOfSpades(card) {
     return card.suit === 'S' && card.rank === 'Q';
+}
+
+function isJackOfDiamonds(card) {
+    return card.suit === 'D' && card.rank === 'J';
 }
 
 function isHighSpade(card) {
@@ -25,7 +28,8 @@ function createRoundMemory() {
     return {
         played: new Set(),
         voidSuits: [new Set(), new Set(), new Set(), new Set()],
-        queenOfSpadesPlayed: false
+        queenOfSpadesPlayed: false,
+        jackOfDiamondsPlayed: false
     };
 }
 
@@ -34,6 +38,9 @@ function recordPlayInMemory(memory, playerId, card, leadSuit) {
     memory.played.add(cardKey(card));
     if (isQueenOfSpades(card)) {
         memory.queenOfSpadesPlayed = true;
+    }
+    if (isJackOfDiamonds(card)) {
+        memory.jackOfDiamondsPlayed = true;
     }
     if (leadSuit && card.suit !== leadSuit && memory.voidSuits[playerId]) {
         memory.voidSuits[playerId].add(leadSuit);
@@ -54,28 +61,26 @@ function getUnseenCardsInSuit(suit, hand, memory) {
 
 /**
  * Detect whether a player is attempting to Shoot the Moon.
- * Returns { shooterId, isSelf } or null.
+ * Uses penaltyPoints when available (important for Jack of Diamonds variant).
  */
 function detectMoonThreat(players, selfId) {
     if (!Array.isArray(players)) return null;
-    const scorers = players.filter(p => p && p.roundScore > 0);
+    const getPen = p => (typeof p.penaltyPoints === 'number' ? p.penaltyPoints : Math.max(0, p.roundScore || 0));
+    const scorers = players.filter(p => p && getPen(p) > 0);
     if (scorers.length !== 1) return null;
 
     const soleScorer = scorers[0];
-    // Threat is clear once one player holds 13+ points while everyone else has 0
-    if (soleScorer.roundScore >= 13) {
+    const pts = getPen(soleScorer);
+    if (pts >= 13) {
         return {
             shooterId: soleScorer.id,
-            points: soleScorer.roundScore,
+            points: pts,
             isSelf: soleScorer.id === selfId
         };
     }
     return null;
 }
 
-/**
- * Evaluate if an initial 13-card hand is strong enough to attempt Shooting the Moon.
- */
 function shouldAttemptMoonPass(hand) {
     const hearts = hand.filter(c => c.suit === 'H');
     const highHearts = hearts.filter(c => c.value >= 8).length; // 10, J, Q, K, A
@@ -86,14 +91,23 @@ function shouldAttemptMoonPass(hand) {
 }
 
 /**
- * Expert passing strategy:
- * - Evaluates Shoot-the-Moon hands (passes 3 lowest off-suit losers)
- * - Otherwise scores cards by Spade danger (unprotected Q/K/A♠), short-suit voiding,
- *   high Hearts, and high trick-taking cards.
+ * Passing strategy supporting both 'expert' and 'casual' difficulty and Jack of Diamonds.
  */
-function choosePassCards(hand) {
+function choosePassCards(hand, options = {}) {
     if (!Array.isArray(hand) || hand.length < 3) {
         return hand ? [...hand] : [];
+    }
+
+    const difficulty = options.difficulty || 'expert';
+    const jackOfDiamonds = Boolean(options.jackOfDiamonds);
+
+    if (difficulty === 'casual') {
+        const sorted = [...hand].sort((a, b) => {
+            const aScore = (isQueenOfSpades(a) ? 50 : 0) + (jackOfDiamonds && isJackOfDiamonds(a) ? -30 : 0) + a.value;
+            const bScore = (isQueenOfSpades(b) ? 50 : 0) + (jackOfDiamonds && isJackOfDiamonds(b) ? -30 : 0) + b.value;
+            return bScore - aScore;
+        });
+        return sorted.slice(0, 3);
     }
 
     if (shouldAttemptMoonPass(hand)) {
@@ -112,13 +126,12 @@ function choosePassCards(hand) {
     const lowSpadesCount = bySuit.S.filter(c => c.value < QUEEN_VALUE).length;
     const spadesProtected = lowSpadesCount >= 3;
 
-    // Identify best non-heart, non-spade suit that can be voided in <= 3 cards
     const voidableBonus = new Map();
     for (const suit of ['D', 'C']) {
         const cards = bySuit[suit];
+        if (suit === 'D' && jackOfDiamonds && cards.some(isJackOfDiamonds)) continue;
         if (cards.length >= 1 && cards.length <= 3) {
             const avgVal = cards.reduce((sum, c) => sum + c.value, 0) / cards.length;
-            // Voiding a 1-2 card suit (or 3 high cards) is very valuable
             const suitBonus = cards.length === 1 ? 34 : cards.length === 2 ? 26 : (avgVal >= 7 ? 18 : 6);
             cards.forEach(c => voidableBonus.set(cardKey(c), suitBonus));
         }
@@ -129,20 +142,22 @@ function choosePassCards(hand) {
 
         if (isQueenOfSpades(card)) {
             danger += spadesProtected ? 35 : 95;
+        } else if (jackOfDiamonds && isJackOfDiamonds(card)) {
+            // Keep Jack of Diamonds (-10 bonus!) and high diamond guards
+            danger -= 40;
+        } else if (jackOfDiamonds && card.suit === 'D' && card.value > RANKS.indexOf('J')) {
+            danger -= 12; // Q/K/A♦ can capture ♦J!
         } else if (card.suit === 'S' && card.value > QUEEN_VALUE) {
-            // A♠ and K♠ are major liabilities unless well-protected
             danger += spadesProtected ? 22 : (card.value === ACE_VALUE ? 85 : 75);
         } else if (card.suit === 'S') {
-            // Keep low spades to protect against Q♠ or flush it later
             danger -= 14;
         } else if (card.suit === 'H') {
-            if (card.value >= 9) danger += 32 + (card.value - 9) * 8; // J, Q, K, A♥
+            if (card.value >= 9) danger += 32 + (card.value - 9) * 8;
             else if (card.value >= 6) danger += 12;
-            else danger -= 8; // Keep low hearts as safe exits
+            else danger -= 8;
         } else {
-            // Clubs / Diamonds
             if (card.suit === 'C' && card.rank === '2') {
-                danger -= 10; // 2♣ is a guaranteed zero-point lead
+                danger -= 10;
             }
             if (card.value >= 10) danger += 14;
             danger += voidableBonus.get(cardKey(card)) || 0;
@@ -178,8 +193,39 @@ function getRemainingOpponents(playerId, currentTrick) {
     return remaining;
 }
 
-function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId, memory, moonThreat }) {
-    // Own moon attempt: lead highest control cards to run the table
+function chooseCasualCard({ legalCards, currentTrick, jackOfDiamonds }) {
+    const sortedAsc = [...legalCards].sort((a, b) => a.value - b.value);
+    const sortedDesc = [...legalCards].sort((a, b) => b.value - a.value);
+
+    if (currentTrick.length === 0) {
+        return sortedAsc[0];
+    }
+
+    const leadSuit = currentTrick[0].card.suit;
+    const isFollowing = legalCards[0].suit === leadSuit;
+    const trickHasJD = jackOfDiamonds && currentTrick.some(p => isJackOfDiamonds(p.card));
+
+    if (isFollowing) {
+        const leader = getCurrentTrickLeader(currentTrick);
+        if (trickHasJD) {
+            const winCards = sortedDesc.filter(c => c.value > leader.card.value);
+            if (winCards.length > 0) return winCards[0];
+        }
+        const duckCards = sortedDesc.filter(c => c.value < leader.card.value);
+        if (duckCards.length > 0) return duckCards[0];
+        return sortedAsc[0];
+    }
+
+    // Void: dump Q♠ or highest heart, else highest non-♦J card
+    const qs = legalCards.find(isQueenOfSpades);
+    if (qs) return qs;
+    const hearts = sortedDesc.filter(c => c.suit === 'H');
+    if (hearts.length > 0) return hearts[0];
+    const nonJD = jackOfDiamonds ? sortedDesc.filter(c => !isJackOfDiamonds(c)) : sortedDesc;
+    return nonJD[0] || sortedDesc[0];
+}
+
+function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId, memory, moonThreat, jackOfDiamonds }) {
     if (moonThreat && moonThreat.isSelf) {
         const sortedHigh = [...legalCards].sort((a, b) => b.value - a.value);
         const guaranteedWinner = sortedHigh.find(c => {
@@ -193,7 +239,7 @@ function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId
     const qsOut = memory ? !memory.queenOfSpadesPlayed : true;
     const holdsHighSpade = hand.some(isHighSpade);
 
-    // Pro Hearts tactic: flush Q♠ by leading highest safe spade (<= J♠) when Q♠ is still out and we don't hold Q/K/A♠
+    // Flush Q♠ by leading highest safe spade (<= J♠) when Q♠ is still out
     if (qsOut && !holdsHighSpade) {
         const safeSpades = legalCards.filter(c => c.suit === 'S' && c.value < QUEEN_VALUE);
         const unseenSpades = getUnseenCardsInSuit('S', hand, memory);
@@ -203,7 +249,6 @@ function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId
         }
     }
 
-    // Score each candidate lead (higher score = better lead)
     let bestCard = legalCards[0];
     let bestScore = -Infinity;
 
@@ -216,37 +261,28 @@ function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId
             : 0;
 
         let score = 0;
-
-        // Strong preference for cards that will lose the trick safely (many unseen higher cards, few unseen lower)
         score += unseenHigher * 7 - unseenLower * 5;
         score -= card.value * 2.5;
 
-        // Penalize leading suits where opponents are known void (they can dump Q♠ or Hearts on us!)
         if (voidOpponents > 0) {
             score -= voidOpponents * (qsOut ? 18 : 9);
         }
-
-        // Strongly avoid leading A♠, K♠, Q♠ while Q♠ is unplayed
         if (qsOut && isHighSpade(card)) {
             score -= 60;
         }
-
-        // Avoid leading Hearts unless it's very low (or stopping a moon threat)
+        if (jackOfDiamonds && isJackOfDiamonds(card) && unseenHigher > 0) {
+            score -= 28; // Don't give away ♦J into higher unseen diamonds
+        }
         if (card.suit === 'H') {
             if (moonThreat && !moonThreat.isSelf) {
-                // Leading a high heart can force us or someone else to win 1 heart and stop the moon!
                 score += unseenHigher === 0 ? 25 : -5;
             } else {
                 score -= 10 + card.value * 1.5;
             }
         }
-
-        // If nobody has any cards left in this suit, we automatically win it for 0 points — great unless opponents dump points
         if (unseenInSuit.length === 0) {
             score -= qsOut ? 40 : (heartsBroken ? 25 : 5);
         }
-
-        // Slight bonus for leading from shorter non-heart suits early to create a void
         if (tricksPlayed < 5 && card.suit !== 'H' && card.suit !== 'S') {
             const mySuitCount = hand.filter(c => c.suit === card.suit).length;
             if (mySuitCount <= 2) score += 6;
@@ -261,20 +297,25 @@ function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId
     return bestCard;
 }
 
-function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, playerId, memory, moonThreat }) {
+function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, playerId, memory, moonThreat, jackOfDiamonds }) {
     const leadSuit = currentTrick[0].card.suit;
     const leader = getCurrentTrickLeader(currentTrick);
     const highestOnTable = leader.card.value;
-    const trickPoints = currentTrick.reduce((sum, play) => sum + getCardPoints(play.card), 0);
+    const trickPenalties = currentTrick.reduce((sum, play) => sum + getCardPenaltyPoints(play.card), 0);
+    const trickHasJD = jackOfDiamonds && currentTrick.some(p => isJackOfDiamonds(p.card));
     const isLastToAct = currentTrick.length === 3;
     const qsOut = memory ? !memory.queenOfSpadesPlayed : true;
 
     const sortedAsc = [...legalCards].sort((a, b) => a.value - b.value);
     const sortedDesc = [...legalCards].sort((a, b) => b.value - a.value);
-    const duckCards = sortedDesc.filter(c => c.value < highestOnTable); // Highest duck first
-    const winCards = sortedAsc.filter(c => c.value > highestOnTable);   // Lowest win first
+    const duckCards = sortedDesc.filter(c => c.value < highestOnTable);
+    const winCards = sortedAsc.filter(c => c.value > highestOnTable);
 
-    // Own moon attempt: win with lowest winning card (or highest if safe) to stay in control
+    // Jack of Diamonds capture opportunity! If ♦J is on the table and net value is favorable (< 10 penalty pts), capture it!
+    if (trickHasJD && trickPenalties < 10 && winCards.length > 0 && !(moonThreat && !moonThreat.isSelf)) {
+        return isLastToAct ? winCards[0] : sortedDesc[0];
+    }
+
     if (moonThreat && moonThreat.isSelf) {
         if (winCards.length > 0) {
             return isLastToAct ? winCards[0] : sortedDesc[0];
@@ -282,44 +323,33 @@ function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, player
         return sortedAsc[0];
     }
 
-    // Defending against an opponent shooting the moon: if the trick has points and shooter is winning,
-    // deliberately take the trick with a winning card to break their 26-point run!
-    if (moonThreat && !moonThreat.isSelf && trickPoints > 0 && leader.playerId === moonThreat.shooterId) {
+    if (moonThreat && !moonThreat.isSelf && trickPenalties > 0 && leader.playerId === moonThreat.shooterId) {
         if (winCards.length > 0) {
             return isLastToAct ? winCards[0] : sortedDesc[0];
         }
     }
 
-    // Special Spades rule: if K♠ or A♠ is already on the table and we hold Q♠, drop Q♠ immediately!
     if (leadSuit === 'S' && highestOnTable > QUEEN_VALUE) {
         const qs = legalCards.find(isQueenOfSpades);
         if (qs) return qs;
     }
 
-    // Trick 1 is essentially point-free: safely shed our highest club!
     if (tricksPlayed === 0) {
         return sortedDesc[0];
     }
 
-    // 4th player (perfect information on trick outcome)
     if (isLastToAct) {
-        if (trickPoints === 0) {
-            // Safe to win for 0 points — shed our highest non-Q♠ card!
+        if (trickPenalties === 0) {
             const nonQS = sortedDesc.filter(c => !isQueenOfSpades(c));
             return nonQS[0] || sortedDesc[0];
         }
-
-        // Trick has points: duck with highest card below current winner
         if (duckCards.length > 0) {
             return duckCards[0];
         }
-
-        // Must win the points anyway — dump our highest card (avoiding Q♠ if another winning spade exists)
         const nonQS = sortedDesc.filter(c => !isQueenOfSpades(c));
         return nonQS[0] || sortedDesc[0];
     }
 
-    // 2nd or 3rd player: check if remaining players are known void in leadSuit
     const remainingOpps = getRemainingOpponents(playerId, currentTrick);
     const anyRemainingVoid = memory
         ? remainingOpps.some(id => memory.voidSuits[id]?.has(leadSuit))
@@ -328,7 +358,6 @@ function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, player
         ? remainingOpps.every(id => memory.voidSuits[id]?.has(leadSuit))
         : false;
 
-    // On Spades while Q♠ is still unplayed, strongly prefer ducking under Q♠
     if (leadSuit === 'S' && qsOut) {
         const safeDucks = duckCards.filter(c => c.value < QUEEN_VALUE);
         if (safeDucks.length > 0) return safeDucks[0];
@@ -336,18 +365,14 @@ function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, player
         const safeLowSpades = sortedDesc.filter(c => c.value < QUEEN_VALUE);
         if (safeLowSpades.length > 0) return safeLowSpades[0];
 
-        // Only holding Q/K/A♠: prefer playing A♠/K♠ over Q♠ if not forced, or lowest among K/A if Q♠ not yet played
         const nonQS = sortedAsc.filter(c => !isQueenOfSpades(c));
         return nonQS[0] || sortedAsc[0];
     }
 
-    // If points are already in the trick or someone behind us is void, duck with highest safe duck
-    if (trickPoints > 0 || anyRemainingVoid || leadSuit === 'H') {
+    if (trickPenalties > 0 || anyRemainingVoid || leadSuit === 'H') {
         if (duckCards.length > 0) {
             return duckCards[0];
         }
-        // Forced to beat current leader: if nobody behind can overtake us (all void or highest unseen < our lowest),
-        // dump our highest card; otherwise play lowest winning card hoping someone overtakes!
         const unseenHigher = getUnseenCardsInSuit(leadSuit, hand, memory)
             .filter(c => c.value > winCards[0].value);
         if (allRemainingVoid || unseenHigher.length === 0) {
@@ -357,13 +382,10 @@ function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, player
         return winCards[0];
     }
 
-    // Clean trick so far with opponents still holding this suit:
-    // Prefer ducking high; if we can't duck, play lowest winning card (unless it's early and clean)
     if (duckCards.length > 0) {
         return duckCards[0];
     }
 
-    // Early trick (tricks 1–3) in C/D where nobody is known void: shedding high card is often safe if Q♠ is gone
     if (!qsOut && tricksPlayed <= 3 && (leadSuit === 'C' || leadSuit === 'D')) {
         return sortedDesc[0];
     }
@@ -371,25 +393,21 @@ function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, player
     return winCards[0] || sortedAsc[0];
 }
 
-function chooseSloughCard({ legalCards, hand, currentTrick, memory, moonThreat }) {
+function chooseSloughCard({ legalCards, hand, currentTrick, memory, moonThreat, jackOfDiamonds }) {
     const leader = getCurrentTrickLeader(currentTrick);
     const qsOut = memory ? !memory.queenOfSpadesPlayed : true;
 
-    // If an opponent is threatening to shoot the moon and is currently winning this trick,
-    // DO NOT feed them points! Dump a safe low non-point card instead.
     if (moonThreat && !moonThreat.isSelf && leader && leader.playerId === moonThreat.shooterId) {
-        const nonPoints = legalCards.filter(c => getCardPoints(c) === 0);
+        const nonPoints = legalCards.filter(c => getCardPenaltyPoints(c) === 0);
         if (nonPoints.length > 0) {
             nonPoints.sort((a, b) => b.value - a.value);
             return nonPoints[0];
         }
     }
 
-    // 1. Always dump Q♠ first!
     const qs = legalCards.find(isQueenOfSpades);
     if (qs) return qs;
 
-    // 2. Dump A♠ / K♠ if Q♠ is still unplayed (eliminates massive risk!)
     if (qsOut) {
         const highSpades = legalCards
             .filter(c => c.suit === 'S' && c.value > QUEEN_VALUE)
@@ -397,13 +415,11 @@ function chooseSloughCard({ legalCards, hand, currentTrick, memory, moonThreat }
         if (highSpades.length > 0) return highSpades[0];
     }
 
-    // 3. Dump highest Heart
     const hearts = legalCards
         .filter(c => c.suit === 'H')
         .sort((a, b) => b.value - a.value);
     if (hearts.length > 0) return hearts[0];
 
-    // 4. Otherwise dump the highest-risk card (high cards in short suits to create voids)
     const suitCounts = { C: 0, D: 0, S: 0, H: 0 };
     hand.forEach(c => { suitCounts[c.suit] += 1; });
 
@@ -411,9 +427,10 @@ function chooseSloughCard({ legalCards, hand, currentTrick, memory, moonThreat }
     let bestScore = -Infinity;
     for (const card of legalCards) {
         let score = card.value * 3;
-        if (suitCounts[card.suit] === 1) score += 12; // Creates a void immediately
+        if (jackOfDiamonds && isJackOfDiamonds(card)) score -= 60; // Never throw away -10 bonus!
+        if (suitCounts[card.suit] === 1) score += 12;
         else if (suitCounts[card.suit] === 2) score += 6;
-        if (card.suit === 'S' && card.value < QUEEN_VALUE && qsOut) score -= 10; // Keep spade guards
+        if (card.suit === 'S' && card.value < QUEEN_VALUE && qsOut) score -= 10;
         if (score > bestScore) {
             bestScore = score;
             bestCard = card;
@@ -422,16 +439,27 @@ function chooseSloughCard({ legalCards, hand, currentTrick, memory, moonThreat }
     return bestCard;
 }
 
-/**
- * Main AI decision entry point for playing a card.
- */
-function choosePlayCard({ hand, currentTrick, heartsBroken, tricksPlayed, playerId = 0, players = [], roundMemory = null }) {
+function choosePlayCard({
+    hand,
+    currentTrick,
+    heartsBroken,
+    tricksPlayed,
+    playerId = 0,
+    players = [],
+    roundMemory = null,
+    difficulty = 'expert',
+    jackOfDiamonds = false
+}) {
     const legalCards = getLegalCards({ hand, currentTrick, heartsBroken, tricksPlayed });
     if (legalCards.length === 0) {
         throw new Error('No legal cards available for AI');
     }
     if (legalCards.length === 1) {
         return legalCards[0];
+    }
+
+    if (difficulty === 'casual') {
+        return chooseCasualCard({ legalCards, currentTrick, jackOfDiamonds });
     }
 
     const moonThreat = detectMoonThreat(players, playerId);
@@ -444,7 +472,8 @@ function choosePlayCard({ hand, currentTrick, heartsBroken, tricksPlayed, player
             tricksPlayed,
             playerId,
             memory: roundMemory,
-            moonThreat
+            moonThreat,
+            jackOfDiamonds
         });
     }
 
@@ -459,7 +488,8 @@ function choosePlayCard({ hand, currentTrick, heartsBroken, tricksPlayed, player
             tricksPlayed,
             playerId,
             memory: roundMemory,
-            moonThreat
+            moonThreat,
+            jackOfDiamonds
         });
     }
 
@@ -468,13 +498,11 @@ function choosePlayCard({ hand, currentTrick, heartsBroken, tricksPlayed, player
         hand,
         currentTrick,
         memory: roundMemory,
-        moonThreat
+        moonThreat,
+        jackOfDiamonds
     });
 }
 
-/**
- * Smart Shoot-the-Moon reward choice ('add' vs 'subtract').
- */
 function chooseMoonOption({ players, shooterId, targetScore = 100 }) {
     const shooter = players.find(p => p && p.id === shooterId);
     if (!shooter) return 'add';
@@ -483,17 +511,12 @@ function chooseMoonOption({ players, shooterId, targetScore = 100 }) {
     const addEndsGame = opponents.some(p => p.score + 26 >= targetScore);
     const addMinOpponent = Math.min(...opponents.map(p => p.score + 26));
 
-    // If adding 26 finishes the game and we have the lowest score, lock in the win!
     if (addEndsGame && shooter.score <= addMinOpponent) {
         return 'add';
     }
-
-    // If adding 26 finishes the game AND someone else would beat us, subtract 26 instead!
     if (addEndsGame && shooter.score > addMinOpponent) {
         return 'subtract';
     }
-
-    // If our own score is high (>= 50), subtracting 26 gives massive breathing room
     if (shooter.score >= 50) {
         return 'subtract';
     }

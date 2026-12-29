@@ -1610,3 +1610,271 @@ button:disabled {
     .trick-card[data-pos="left"] { top: 28px; left: 14px; }
     .trick-card[data-pos="right"] { top: 28px; left: 132px; }
 }
+
+/* --- Login Top Row & Room Creation Options --- */
+.login-top-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.login-top-row h1 {
+    margin: 0;
+}
+
+.create-room-panel {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.create-room-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.create-room-row input {
+    flex: 1;
+    min-width: 120px;
+    padding: 9px 11px;
+    border: 1px solid #d0d5d2;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+.create-room-row button {
+    background: #2e7d32;
+    color: white;
+    border: none;
+    padding: 9px 15px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.room-options-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 9px 12px;
+    background: #f5f8f6;
+    border: 1px solid #e3ebe5;
+    border-radius: 8px;
+    font-size: 13px;
+    color: #333;
+}
+
+.rule-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+}
+
+.rule-field select {
+    padding: 3px 6px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-size: 13px;
+    background: white;
+}
+
+.rule-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.waiting-rules-badges {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.rule-badge {
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+/* Password Modal */
+#password-modal-form input {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 15px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    margin-bottom: 12px;
+}
+
+.modal-actions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+}
+
+.secondary-inline-btn {
+    background: #e0e0e0 !important;
+    color: #333 !important;
+}
+
+/* Turn Countdown Timer */
+#turn-timer {
+    padding: 3px 9px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 700;
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    font-variant-numeric: tabular-nums;
+}
+
+#turn-timer.timer-warn {
+    background: rgba(245, 124, 0, 0.9);
+    color: white;
+}
+
+#turn-timer.timer-danger {
+    background: rgba(211, 47, 47, 0.95);
+    color: white;
+    animation: turnPulse 0.7s ease-in-out infinite;
+}
+
+/* Auto-Play & Spectator Controls */
+#autoplay-banner {
+    background: linear-gradient(135deg, #1976d2, #0288d1);
+    color: white;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    padding: 6px 14px;
+    border-radius: 18px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    margin-bottom: 6px;
+    box-shadow: 0 4px 12px rgba(2, 136, 209, 0.45);
+}
+
+#autoplay-toggle-btn,
+#switch-view-btn {
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: none;
+    background: rgba(255, 255, 255, 0.9);
+    color: #1b5e20;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+#autoplay-toggle-btn.active {
+    background: #1976d2;
+    color: white;
+}
+
+.spectator-pill {
+    background: rgba(0, 0, 0, 0.52);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    padding: 6px 12px;
+    border-radius: 16px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+/* Kick Seat Button (Waiting Room Host Only) */
+.kick-seat-btn {
+    margin-top: 3px;
+    padding: 2px 7px;
+    border: none;
+    border-radius: 10px;
+    background: rgba(211, 47, 47, 0.88);
+    color: white;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+/* Newly Received Passed Cards Highlight */
+.my-hand .card.card-new {
+    box-shadow:
+        inset 0 0 12px rgba(66, 165, 245, 0.25),
+        0 0 0 2px #4fc3f7,
+        0 0 16px rgba(41, 182, 246, 0.72),
+        0 8px 18px rgba(0, 0, 0, 0.38);
+    border-color: #4fc3f7;
+}
+
+.card-new-badge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    background: linear-gradient(135deg, #0288d1, #29b6f6);
+    color: white;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 4px;
+    border-radius: 4px;
+    letter-spacing: 0.4px;
+    z-index: 4;
+    pointer-events: none;
+}
+
+/* Trick Collect Fly-to-Winner Animation */
+.trick-card.collecting {
+    transition: transform 0.34s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.32s ease !important;
+    pointer-events: none;
+}
+
+/* Floating Score Popup (+13 / +1 / -10 ♦J) */
+.score-float-anchor {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
+    z-index: 50;
+}
+
+.score-float {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 22px;
+    font-weight: 900;
+    white-space: nowrap;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+    animation: scoreFloatUp 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    pointer-events: none;
+}
+
+.score-float.penalty {
+    color: #ff5252;
+}
+
+.score-float.penalty-big {
+    color: #ff1744;
+    font-size: 28px;
+}
+
+.score-float.bonus {
+    color: #69f0ae;
+    font-size: 26px;
+}
+
+@keyframes scoreFloatUp {
+    0% { opacity: 0; transform: translate(-50%, 10px) scale(0.75); }
+    18% { opacity: 1; transform: translate(-50%, -8px) scale(1.12); }
+    75% { opacity: 1; transform: translate(-50%, -32px) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -52px) scale(0.95); }
+}

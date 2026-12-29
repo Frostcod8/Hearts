@@ -12,10 +12,18 @@ function createBotAvatar(emoji, bg) {
 }
 
 class GameRoom {
-    constructor(id, name, hostId) {
+    constructor(id, name, hostId, options = {}) {
         this.id = id;
         this.name = name;
         this.hostId = hostId;
+        this.password = typeof options.password === 'string' ? options.password : '';
+        this.isPrivate = Boolean(options.isPrivate);
+        this.rules = {
+            targetScore: Number(options.targetScore) === 50 ? 50 : 100,
+            jackOfDiamonds: Boolean(options.jackOfDiamonds),
+            aiDifficulty: options.aiDifficulty === 'casual' ? 'casual' : 'expert'
+        };
+
         this.players = [null, null, null, null]; // Fixed 4 seats
         this.status = 'waiting'; // waiting, playing
 
@@ -25,7 +33,8 @@ class GameRoom {
         this.lastTrick = null;
         this.trickStarter = -1;
         this.currentTurn = -1;
-        this.gamePhase = 'waiting'; // waiting, passing, playing, moon_decision, resolving_moon, waiting_next_round, finished
+        this.turnDeadline = null;
+        this.gamePhase = 'waiting';
         this.passDirection = 0;
         this.heartsBroken = false;
         this.roundNumber = 0;
@@ -36,6 +45,7 @@ class GameRoom {
 
         // Tracked timers so resets and cleanups never leave orphaned callbacks
         this.timers = new Set();
+        this.turnTimer = null;
         this.abandonedTimer = null;
     }
 
@@ -48,11 +58,31 @@ class GameRoom {
         return handle;
     }
 
+    scheduleTurnTimer(fn, delayMs) {
+        this.clearTurnTimer();
+        this.turnDeadline = Date.now() + delayMs;
+        this.turnTimer = setTimeout(() => {
+            this.turnTimer = null;
+            this.turnDeadline = null;
+            fn();
+        }, delayMs);
+        return this.turnTimer;
+    }
+
+    clearTurnTimer() {
+        if (this.turnTimer) {
+            clearTimeout(this.turnTimer);
+            this.turnTimer = null;
+        }
+        this.turnDeadline = null;
+    }
+
     clearTimers() {
         for (const handle of this.timers) {
             clearTimeout(handle);
         }
         this.timers.clear();
+        this.clearTurnTimer();
         this.clearAbandonedTimer();
     }
 
@@ -122,9 +152,11 @@ class GameRoom {
             name: username,
             avatar,
             isBot: false,
+            isAutoPlay: false,
             hand: [],
             score: 0,
             roundScore: 0,
+            penaltyPoints: 0,
             takenCards: [],
             passedCards: null,
             isProcessingTurn: false,
@@ -158,9 +190,11 @@ class GameRoom {
             name: profile.name,
             avatar: createBotAvatar(profile.emoji, profile.bg),
             isBot: true,
+            isAutoPlay: false,
             hand: [],
             score: 0,
             roundScore: 0,
+            penaltyPoints: 0,
             takenCards: [],
             passedCards: null,
             isProcessingTurn: false,
@@ -223,9 +257,11 @@ class GameRoom {
             p.hand = [];
             p.score = 0;
             p.roundScore = 0;
+            p.penaltyPoints = 0;
             p.takenCards = [];
             p.passedCards = null;
             p.isProcessingTurn = false;
+            p.isAutoPlay = false;
             p.shotMoonInMatch = false;
         });
     }
@@ -235,10 +271,12 @@ class GameRoom {
         seated.forEach(p => {
             p.score = 0;
             p.roundScore = 0;
+            p.penaltyPoints = 0;
             p.hand = [];
             p.takenCards = [];
             p.passedCards = null;
             p.isProcessingTurn = false;
+            p.isAutoPlay = false;
             p.shotMoonInMatch = false;
         });
 
@@ -261,6 +299,9 @@ class GameRoom {
             host: this.hostId,
             playerCount: this.seatCount(),
             botCount: this.botCount(),
+            hasPassword: Boolean(this.password),
+            isPrivate: this.isPrivate,
+            rules: this.rules,
             status: this.status
         };
     }
@@ -270,6 +311,9 @@ class GameRoom {
             id: this.id,
             name: this.name,
             hostId: this.hostId,
+            hasPassword: Boolean(this.password),
+            isPrivate: this.isPrivate,
+            rules: this.rules,
             players: this.players.map(p => (p
                 ? {
                     name: p.name,
@@ -277,7 +321,8 @@ class GameRoom {
                     avatar: p.avatar,
                     username: p.username,
                     connected: p.connected,
-                    isBot: Boolean(p.isBot)
+                    isBot: Boolean(p.isBot),
+                    isAutoPlay: Boolean(p.isAutoPlay)
                 }
                 : null)),
             botCount: this.botCount(),
@@ -298,17 +343,20 @@ class GameRoom {
                     hasPassed: Boolean(p.passedCards),
                     cardCount: p.hand.length,
                     connected: p.connected,
-                    isBot: Boolean(p.isBot)
+                    isBot: Boolean(p.isBot),
+                    isAutoPlay: Boolean(p.isAutoPlay)
                 }
                 : null)),
             currentTrick: this.currentTrick,
             lastTrick: this.lastTrick,
             currentTurn: this.currentTurn,
+            turnDeadline: this.turnDeadline,
             gamePhase: this.gamePhase,
             passDirection: this.passDirection,
             heartsBroken: this.heartsBroken,
             roundNumber: this.roundNumber,
             tricksPlayed: this.tricksPlayed,
+            rules: this.rules,
             roundHistory: this.roundHistory
         };
     }

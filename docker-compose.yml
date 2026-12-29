@@ -1,0 +1,24 @@
+services:
+  hearts:
+    build:
+      context: ./hearts-lan
+      dockerfile: Dockerfile
+    container_name: hearts-online
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DB_PATH: /data/hearts.db
+      JWT_SECRET: "${JWT_SECRET:-change-me-to-a-long-random-secret}"
+      JWT_EXPIRES_IN: "${JWT_EXPIRES_IN:-7d}"
+      TRUST_PROXY: "${TRUST_PROXY:-1}"
+      CORS_ORIGIN: "${CORS_ORIGIN:-}"
+      MAX_ROOMS: "${MAX_ROOMS:-100}"
+      MAX_CONNECTIONS_PER_IP: "${MAX_CONNECTIONS_PER_IP:-20}"
+    volumes:
+      - hearts-data:/data
+
+volumes:
+  hearts-data:

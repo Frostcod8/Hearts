@@ -20,6 +20,8 @@ function createConfig(overrides = {}) {
         corsOrigin: overrides.corsOrigin !== undefined ? overrides.corsOrigin : parseCorsOrigin(process.env.CORS_ORIGIN),
         authRateLimitWindowMs: overrides.authRateLimitWindowMs ?? 60 * 1000,
         authRateLimitMax: overrides.authRateLimitMax ?? 40,
+        maxRooms: overrides.maxRooms ?? (Number(process.env.MAX_ROOMS) || 100),
+        maxConnectionsPerIp: overrides.maxConnectionsPerIp ?? (Number(process.env.MAX_CONNECTIONS_PER_IP) || 20),
         jsonBodyLimit: overrides.jsonBodyLimit || '256kb',
         avatarMaxLength: overrides.avatarMaxLength ?? 100000,
         usernameMinLength: overrides.usernameMinLength ?? 3,
@@ -27,12 +29,16 @@ function createConfig(overrides = {}) {
         passwordMinLength: overrides.passwordMinLength ?? 6,
         passwordMaxLength: overrides.passwordMaxLength ?? 100,
         roomNameMaxLength: overrides.roomNameMaxLength ?? 30,
+        roomPasswordMaxLength: overrides.roomPasswordMaxLength ?? 32,
         targetScore: overrides.targetScore ?? 100,
         trickDelayMs: overrides.trickDelayMs ?? 1500,
         nextRoundDelayMs: overrides.nextRoundDelayMs ?? 5000,
         autoStartCountdownSec: overrides.autoStartCountdownSec ?? 3,
         gameOverRestartDelayMs: overrides.gameOverRestartDelayMs ?? 5000,
         botThinkDelayMs: overrides.botThinkDelayMs ?? 650,
+        turnTimeoutMs: overrides.turnTimeoutMs ?? 30000,
+        passTimeoutMs: overrides.passTimeoutMs ?? 35000,
+        moonTimeoutMs: overrides.moonTimeoutMs ?? 20000,
         abandonedRoomCleanupMs: overrides.abandonedRoomCleanupMs ?? 5 * 60 * 1000
     };
 }

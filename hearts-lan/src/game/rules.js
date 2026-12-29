@@ -24,10 +24,17 @@ function sortHand(hand) {
     });
 }
 
-function getCardPoints(card) {
+function getCardPenaltyPoints(card) {
     if (card.suit === 'S' && card.rank === 'Q') return 13;
     if (card.suit === 'H') return 1;
     return 0;
+}
+
+function getCardPoints(card, options = {}) {
+    if (options.jackOfDiamonds && card.suit === 'D' && card.rank === 'J') {
+        return -10;
+    }
+    return getCardPenaltyPoints(card);
 }
 
 function isValidCardShape(card) {
@@ -96,8 +103,8 @@ function validatePlayCard({ hand, card, currentTrick, heartsBroken, tricksPlayed
         }
     }
 
-    if (isFirstTrick && getCardPoints(canonicalCard) > 0) {
-        const hasNonPointCards = hand.some(c => getCardPoints(c) === 0);
+    if (isFirstTrick && getCardPenaltyPoints(canonicalCard) > 0) {
+        const hasNonPointCards = hand.some(c => getCardPenaltyPoints(c) === 0);
         if (hasNonPointCards) {
             return { ok: false, error: 'Cannot play points on first trick' };
         }
@@ -166,6 +173,7 @@ const HeartsRules = {
     RANKS,
     createDeck,
     sortHand,
+    getCardPenaltyPoints,
     getCardPoints,
     isValidCardShape,
     findCardInHand,
@@ -182,4 +190,3 @@ if (typeof module !== 'undefined' && module.exports) {
 } else if (typeof window !== 'undefined') {
     window.HeartsRules = HeartsRules;
 }
-

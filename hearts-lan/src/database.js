@@ -10,7 +10,7 @@ function createDatabase(dbPath) {
                 return reject(err);
             }
             console.log(`Connected to the SQLite database (${dbPath}).`);
-            initSchema(raw).then(resolve).catch(reject);
+            initSchema(raw, dbPath).then(resolve).catch(reject);
         });
     });
 
@@ -71,7 +71,13 @@ function allAsync(db, sql) {
     });
 }
 
-async function initSchema(db) {
+async function initSchema(db, dbPath) {
+    await execAsync(db, 'PRAGMA busy_timeout = 5000');
+    if (dbPath !== ':memory:') {
+        await execAsync(db, 'PRAGMA journal_mode = WAL');
+        await execAsync(db, 'PRAGMA synchronous = NORMAL');
+    }
+
     await execAsync(
         db,
         `CREATE TABLE IF NOT EXISTS users (

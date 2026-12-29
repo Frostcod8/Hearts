@@ -318,4 +318,46 @@ describe('Expert Hearts AI', () => {
             `Expected Smart AI (${smartTotal}) to beat average random opponent (${randomTotal.toFixed(1)})`
         );
     });
+
+    it('captures Jack of Diamonds (-10) when variant is enabled and supports casual difficulty', () => {
+        const players = [0, 1, 2, 3].map(id => ({ id, roundScore: 0, penaltyPoints: 0 }));
+        const memory = createRoundMemory();
+
+        // ♦J is on the table in a clean trick -> Expert AI should win it with A♦!
+        const capture = choosePlayCard({
+            hand: [card('D', '3'), card('D', 'A')],
+            currentTrick: [
+                { playerId: 0, card: card('D', '5') },
+                { playerId: 1, card: card('D', 'J') }
+            ],
+            heartsBroken: false,
+            tricksPlayed: 3,
+            playerId: 2,
+            players,
+            roundMemory: memory,
+            difficulty: 'expert',
+            jackOfDiamonds: true
+        });
+        assert.equal(`${capture.suit}${capture.rank}`, 'DA');
+
+        // Casual AI returns valid pass cards and legal play cards
+        const casualHand = [
+            card('C', '2'), card('C', '8'), card('D', '4'), card('D', 'J'),
+            card('S', 'Q'), card('H', '9')
+        ];
+        const casualPass = choosePassCards(casualHand, { difficulty: 'casual', jackOfDiamonds: true });
+        assert.equal(casualPass.length, 3);
+        assert.equal(casualPass.some(c => c.suit === 'S' && c.rank === 'Q'), true);
+
+        const casualPlay = choosePlayCard({
+            hand: [card('D', '3'), card('D', 'K')],
+            currentTrick: [{ playerId: 0, card: card('D', '9') }],
+            heartsBroken: false,
+            tricksPlayed: 2,
+            difficulty: 'casual',
+            jackOfDiamonds: false
+        });
+        assert.equal(`${casualPlay.suit}${casualPlay.rank}`, 'D3');
+    });
 });
+

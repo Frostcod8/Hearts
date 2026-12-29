@@ -523,6 +523,109 @@ async function testAiBotsGuestLeaderboardAndEmotes() {
     humanSocket.disconnect();
 }
 
+async function testPrivatePasswordKickAndAutoPlay() {
+    log('\n=== 测试6: 私密密码房、房主踢人、自定义规则、超时托管与新牌/收墩事件 ===', 'blue');
+
+    const { token: hostToken } = await registerAndLogin('priv_host', 'password123');
+    const { token: guestToken } = await registerAndLogin('priv_guest', 'password123');
+    const hostSocket = await createTestClient(hostToken);
+    const guestSocket = await createTestClient(guestToken);
+
+    let lobbyRooms = [];
+    guestSocket.on('roomList', (list) => { lobbyRooms = list; });
+
+    // Create private + password-protected room with custom rules (50 pts, ♦J -10, casual AI)
+    const createdP = waitForEvent(hostSocket, 'roomCreated');
+    hostSocket.emit('createRoom', {
+        name: 'VIP Secret Table',
+        password: 'secret42',
+        isPrivate: true,
+        targetScore: 50,
+        jackOfDiamonds: true,
+        aiDifficulty: 'casual'
+    });
+    const roomId = await createdP;
+    await wait(100);
+
+    check(!lobbyRooms.some(r => r.id === roomId), '私密房不在公开大厅列表中展示');
+
+    const hostJoinP = waitForEvent(hostSocket, 'roomState');
+    hostSocket.emit('joinRoom', roomId);
+    const hostRoomState = await hostJoinP;
+    check(
+        hostRoomState.hasPassword === true &&
+        hostRoomState.rules.targetScore === 50 &&
+        hostRoomState.rules.jackOfDiamonds === true &&
+        hostRoomState.rules.aiDifficulty === 'casual',
+        '自定义规则（50分 / ♦J-10 / 休闲AI）与密码属性生效'
+    );
+
+    // Guest tries joining without password -> passwordRequired
+    const pwdReqP = waitForEvent(guestSocket, 'passwordRequired');
+    guestSocket.emit('joinRoom', roomId);
+    const pwdReq = await pwdReqP;
+    check(pwdReq && pwdReq.roomId === roomId, '无密码进入密码房触发 passwordRequired');
+
+    // Guest tries wrong password -> error
+    const wrongPwdP = waitForEvent(guestSocket, 'error');
+    guestSocket.emit('joinRoom', { roomId, password: 'wrong' });
+    const wrongPwdErr = await wrongPwdP;
+    check(wrongPwdErr.includes('Incorrect room password'), '错误密码被拒绝');
+
+    // Guest joins with correct password
+    const guestJoinP = waitForEvent(guestSocket, 'roomState');
+    guestSocket.emit('joinRoom', { roomId, password: 'secret42' });
+    await guestJoinP;
+    check(true, '输入正确密码成功加入私密房');
+
+    // Host kicks guest
+    const kickedP = waitForEvent(guestSocket, 'kicked');
+    hostSocket.emit('kickPlayer', { roomId, username: 'priv_guest' });
+    const kickedInfo = await kickedP;
+    check(kickedInfo && kickedInfo.roomName === 'VIP Secret Table', '房主踢人成功并通知被踢玩家返回大厅');
+
+    // Fill with 3 AI bots and test timeout auto-play + passedCardsReceived + trickResolved
+    let sawPassedCardsReceived = false;
+    let sawTrickResolved = false;
+    let sawAutoPlayNotice = false;
+    let latestState = null;
+
+    hostSocket.on('passedCardsReceived', (cards) => {
+        if (Array.isArray(cards) && cards.length === 3) sawPassedCardsReceived = true;
+    });
+    hostSocket.on('trickResolved', (evt) => {
+        if (evt && typeof evt.winnerId === 'number') sawTrickResolved = true;
+    });
+    hostSocket.on('autoPlayNotice', (evt) => {
+        if (evt && evt.username === 'priv_host' && evt.enabled) sawAutoPlayNotice = true;
+    });
+    hostSocket.on('gameState', (gs) => { latestState = gs; });
+
+    hostSocket.emit('fillBots', roomId);
+
+    // Do NOT manually pass or play — let timeout auto-play take over and drive ticks automatically!
+    const autoDeadline = Date.now() + 8000;
+    while (Date.now() < autoDeadline) {
+        if (sawPassedCardsReceived && sawTrickResolved && latestState?.tricksPlayed >= 2) break;
+        await wait(30);
+    }
+
+    check(sawPassedCardsReceived, '传牌完成后服务端推送 passedCardsReceived（用于 NEW 标记）');
+    check(sawTrickResolved, '每墩结束推送 trickResolved（用于收墩飞牌与吃分飘字）');
+    check(sawAutoPlayNotice || latestState?.players?.some(p => p && p.username === 'priv_host' && p.isAutoPlay), '真人超时后自动切换 AI 托管代打');
+
+    // Resume manual control
+    hostSocket.emit('toggleAutoPlay', false);
+    await wait(80);
+    const resumedMe = latestState?.players?.find(p => p && p.username === 'priv_host');
+    check(resumedMe && resumedMe.isAutoPlay === false, '手动取消托管恢复控制成功');
+
+    hostSocket.emit('leaveRoom', roomId);
+    await wait(100);
+    hostSocket.disconnect();
+    guestSocket.disconnect();
+}
+
 async function runAllTests() {
     log('========================================', 'cyan');
     log('   红心大战自动化集成测试', 'cyan');
@@ -531,12 +634,16 @@ async function runAllTests() {
     appInstance = createApp({
         dbPath: ':memory:',
         port: 0,
-        trickDelayMs: 25,
+        trickDelayMs: 30,
         nextRoundDelayMs: 50,
         autoStartCountdownSec: 0.2,
         gameOverRestartDelayMs: 5000,
         botThinkDelayMs: 20,
-        authRateLimitMax: 0
+        turnTimeoutMs: 250,
+        passTimeoutMs: 250,
+        moonTimeoutMs: 250,
+        authRateLimitMax: 0,
+        maxConnectionsPerIp: 0
     });
 
     const address = await appInstance.listen(0, '127.0.0.1');
@@ -548,6 +655,7 @@ async function runAllTests() {
         await testAvatarSecurityAndValidation();
         await testFullFourPlayerMatchAndReconnect();
         await testAiBotsGuestLeaderboardAndEmotes();
+        await testPrivatePasswordKickAndAutoPlay();
     } catch (error) {
         failedTests++;
         log(`\n测试执行出错: ${error.stack || error.message}`, 'red');
