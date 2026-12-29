@@ -1,12 +1,13 @@
 const socket = io({ autoConnect: false });
 
-const DEFAULT_AVATAR = `data:image/svg+xml;base64,${btoa(
-    unescape(
-        encodeURIComponent(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#ddd"/><text x="50" y="55" font-size="40" text-anchor="middle" dominant-baseline="middle">👤</text></svg>'
+const DEFAULT_AVATAR = (window.HeartsAvatars && window.HeartsAvatars.DEFAULT_AVATAR)
+    || `data:image/svg+xml;base64,${btoa(
+        unescape(
+            encodeURIComponent(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#1e4d33"/></svg>'
+            )
         )
-    )
-)}`;
+    )}`;
 
 function t(key, vars) {
     return window.HeartsI18n ? window.HeartsI18n.t(key, vars) : key;
@@ -71,7 +72,7 @@ const matchHistoryListEl = document.getElementById('match-history-list');
 const avatarUpload = document.getElementById('avatar-upload');
 const saveAvatarBtn = document.getElementById('save-avatar-btn');
 const currentAvatarImg = document.getElementById('current-avatar');
-const avatarOptions = document.querySelectorAll('.avatar-option');
+const avatarOptionsContainer = document.getElementById('avatar-options');
 
 // Game UI
 const tableEl = document.querySelector('.table');
@@ -1206,16 +1207,52 @@ document.addEventListener('click', (event) => {
     }
 });
 
-// --- Avatar & Profile ---
-avatarOptions.forEach(opt => {
-    opt.addEventListener('click', () => {
-        const avatar = opt.dataset.avatar;
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#f0f0f0"/><text x="50" y="65" font-size="60" text-anchor="middle">${avatar}</text></svg>`;
-        selectedAvatar = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
-        currentAvatarImg.src = selectedAvatar;
-        avatarUpload.value = '';
-    });
-});
+// --- Illustrated Art Initialization & Avatar Picker ---
+(function initVectorArtAssets() {
+    if (window.HeartsCardArt) {
+        const heroCrest = document.getElementById('login-hero-crest');
+        if (heroCrest) heroCrest.innerHTML = window.HeartsCardArt.getHeroCrestSvg();
+
+        const qsArt = document.getElementById('qs-effect-art');
+        if (qsArt) {
+            qsArt.innerHTML = `
+                <span class="qs-corner">Q${window.HeartsCardArt.suitPipSvg('S', 'qs-corner-pip')}</span>
+                <div class="qs-art-inner">${window.HeartsCardArt.getCardFaceSvg({ suit: 'S', rank: 'Q' })}</div>
+            `;
+        }
+
+        const brokenHeartArt = document.getElementById('broken-heart-art');
+        if (brokenHeartArt) {
+            brokenHeartArt.innerHTML = window.HeartsCardArt.getBrokenHeartSvg();
+        }
+    }
+
+    if (currentAvatarImg) {
+        currentAvatarImg.src = DEFAULT_AVATAR;
+    }
+
+    if (avatarOptionsContainer && window.HeartsAvatars && Array.isArray(window.HeartsAvatars.PRESETS)) {
+        avatarOptionsContainer.innerHTML = '';
+        window.HeartsAvatars.PRESETS.forEach(preset => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'avatar-option';
+            btn.title = preset.label;
+            const img = document.createElement('img');
+            img.src = preset.uri;
+            img.alt = preset.label;
+            btn.appendChild(img);
+            btn.addEventListener('click', () => {
+                selectedAvatar = preset.uri;
+                currentAvatarImg.src = selectedAvatar;
+                avatarUpload.value = '';
+                avatarOptionsContainer.querySelectorAll('.avatar-option').forEach(b => b.classList.remove('selected-preset'));
+                btn.classList.add('selected-preset');
+            });
+            avatarOptionsContainer.appendChild(btn);
+        });
+    }
+})();
 
 saveAvatarBtn.addEventListener('click', async () => {
     if (avatarUpload.files && avatarUpload.files[0]) {
@@ -1679,6 +1716,9 @@ function renderSeats(players, gameState, roomInfo) {
                     badge.className = 'card-back-badge';
                     const icon = document.createElement('span');
                     icon.className = 'card-count-icon';
+                    if (window.HeartsCardArt) {
+                        icon.innerHTML = window.HeartsCardArt.getCardBackSvg('card-count-svg');
+                    }
                     const countSpan = document.createElement('span');
                     countSpan.textContent = String(p.cardCount);
                     badge.appendChild(icon);
@@ -1880,32 +1920,50 @@ function renderTrick(trick) {
 
 function createCardElement(card) {
     const el = document.createElement('div');
-    el.className = `card ${['H', 'D'].includes(card.suit) ? 'red' : 'black'}`;
+    const isRed = card.suit === 'H' || card.suit === 'D';
+    const isCourt = card.rank === 'J' || card.rank === 'Q' || card.rank === 'K';
+    const isAce = card.rank === 'A';
+    const isJdBonus = Boolean(card.suit === 'D' && card.rank === 'J' && latestGameState?.rules?.jackOfDiamonds);
+
+    el.className = `card ${isRed ? 'red' : 'black'}`;
+    if (isCourt) el.classList.add('card-court');
+    if (isAce) el.classList.add('card-ace');
     if (card.suit === 'S' && card.rank === 'Q') {
         el.classList.add('card-qs');
-    } else if (card.suit === 'D' && card.rank === 'J' && latestGameState?.rules?.jackOfDiamonds) {
+    } else if (isJdBonus) {
         el.classList.add('card-jd');
     }
+
     const suitSymbol = getSuitSymbol(card.suit);
+    const pipHtml = window.HeartsCardArt ? window.HeartsCardArt.suitPipSvg(card.suit, 'corner-pip') : suitSymbol;
 
     const topCorner = document.createElement('div');
     topCorner.className = 'corner-top';
-    topCorner.appendChild(document.createTextNode(card.rank));
-    topCorner.appendChild(document.createElement('br'));
-    topCorner.appendChild(document.createTextNode(suitSymbol));
+    topCorner.innerHTML = `<span class="corner-rank">${card.rank}</span>${pipHtml}`;
 
-    const center = document.createElement('div');
-    center.className = 'center-suit';
-    center.textContent = suitSymbol;
+    const stage = document.createElement('div');
+    stage.className = 'card-art-stage';
+    if (window.HeartsCardArt) {
+        stage.innerHTML = window.HeartsCardArt.getCardFaceSvg(card, { jackOfDiamonds: isJdBonus });
+        if (!isCourt && !isAce) {
+            const mobilePip = document.createElement('span');
+            mobilePip.className = 'mobile-center-pip';
+            mobilePip.innerHTML = window.HeartsCardArt.suitPipSvg(card.suit, 'mobile-pip-svg');
+            stage.appendChild(mobilePip);
+        }
+    } else {
+        const fallback = document.createElement('div');
+        fallback.className = 'center-suit';
+        fallback.textContent = suitSymbol;
+        stage.appendChild(fallback);
+    }
 
     const bottomCorner = document.createElement('div');
     bottomCorner.className = 'corner-bottom';
-    bottomCorner.appendChild(document.createTextNode(card.rank));
-    bottomCorner.appendChild(document.createElement('br'));
-    bottomCorner.appendChild(document.createTextNode(suitSymbol));
+    bottomCorner.innerHTML = `<span class="corner-rank">${card.rank}</span>${pipHtml}`;
 
     el.appendChild(topCorner);
-    el.appendChild(center);
+    el.appendChild(stage);
     el.appendChild(bottomCorner);
     return el;
 }
