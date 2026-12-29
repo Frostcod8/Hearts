@@ -1,29 +1,24 @@
 /**
- * 红心大战游戏测试脚本
- * 
- * 使用方法：
- * 1. 确保服务器正在运行 (node server.js)
- * 2. 运行此测试脚本: node test-game.js
- * 
- * 测试内容：
- * - 输入验证
- * - 操作防抖
- * - 游戏逻辑
- * - 错误处理
+ * Hearts LAN automated integration test suite.
+ *
+ * Self-contained by default: launches an isolated in-memory server instance
+ * with fast timers so `npm test` runs cleanly in a single command without
+ * modifying hearts.db.
  */
 
+const assert = require('node:assert/strict');
 const io = require('socket.io-client');
+const { createApp } = require('./src/app');
+const { validatePlayCard } = require('./src/game/rules');
 
-// 测试配置
-const SERVER_URL = 'http://localhost:3000';
-const TEST_TIMEOUT = 30000; // 30秒超时
+const TEST_TIMEOUT_MS = 30000;
 
-// 测试统计
 let totalTests = 0;
 let passedTests = 0;
 let failedTests = 0;
+let serverUrl = '';
+let appInstance = null;
 
-// 颜色输出
 const colors = {
     reset: '\x1b[0m',
     green: '\x1b[32m',
@@ -37,364 +32,385 @@ function log(message, color = 'reset') {
     console.log(`${colors[color]}${message}${colors.reset}`);
 }
 
-function assert(condition, testName) {
+function check(condition, testName) {
     totalTests++;
     if (condition) {
         passedTests++;
         log(`✓ ${testName}`, 'green');
         return true;
-    } else {
-        failedTests++;
-        log(`✗ ${testName}`, 'red');
-        return false;
     }
+    failedTests++;
+    log(`✗ ${testName}`, 'red');
+    return false;
 }
 
-// 模拟用户注册和登录
-async function registerAndLogin(username, password) {
-    try {
-        // 注册
-        const registerRes = await fetch(`${SERVER_URL}/api/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
-        });
-
-        // 登录
-        const loginRes = await fetch(`${SERVER_URL}/api/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
-        });
-
-        const data = await loginRes.json();
-        return data.token;
-    } catch (error) {
-        console.error('Login failed:', error);
-        return null;
-    }
+function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// 创建测试客户端
-function createTestClient(token, name) {
+function waitForEvent(socket, eventName, timeoutMs = 5000) {
     return new Promise((resolve, reject) => {
-        const socket = io(SERVER_URL, {
+        const timer = setTimeout(() => {
+            socket.off(eventName, handler);
+            reject(new Error(`Timed out waiting for "${eventName}"`));
+        }, timeoutMs);
+
+        function handler(payload) {
+            clearTimeout(timer);
+            resolve(payload);
+        }
+        socket.once(eventName, handler);
+    });
+}
+
+async function registerAndLogin(username, password) {
+    const regRes = await fetch(`${serverUrl}/api/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+    });
+    const regData = await regRes.json();
+
+    const loginRes = await fetch(`${serverUrl}/api/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+    });
+    const loginData = await loginRes.json();
+    return { regRes, regData, loginRes, loginData, token: loginData.token };
+}
+
+function createTestClient(token) {
+    return new Promise((resolve, reject) => {
+        const socket = io(serverUrl, {
             auth: { token },
             transports: ['websocket']
         });
 
-        socket.on('connect', () => {
-            log(`${name} connected`, 'cyan');
-            resolve(socket);
+        socket.activeRoomInfo = null;
+        socket.on('activeRoom', (info) => {
+            socket.activeRoomInfo = info;
         });
 
-        socket.on('connect_error', (error) => {
-            log(`${name} connection failed: ${error.message}`, 'red');
-            reject(error);
-        });
-
+        socket.once('connect', () => resolve(socket));
+        socket.once('connect_error', reject);
         socket.on('error', (msg) => {
             socket.lastError = msg;
         });
     });
 }
 
-// 工具函数：等待
-function wait(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+async function testInputValidationAndAuth() {
+    log('\n=== 测试1: 输入验证与认证安全 ===', 'blue');
+
+    const res1 = await fetch(`${serverUrl}/api/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'ab', password: 'password123' })
+    });
+    const data1 = await res1.json();
+    check(res1.status === 400 && data1.error.includes('at least 3 characters'), '用户名太短被拒绝');
+
+    const resLong = await fetch(`${serverUrl}/api/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'a'.repeat(35), password: 'password123' })
+    });
+    const dataLong = await resLong.json();
+    check(resLong.status === 400 && dataLong.error.includes('at most 30 characters'), '过长用户名直接拒绝而非静默截断');
+
+    const res2 = await fetch(`${serverUrl}/api/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'test@user', password: 'password123' })
+    });
+    const data2 = await res2.json();
+    check(res2.status === 400 && data2.error.includes('letters, numbers'), '特殊字符被拒绝');
+
+    const res3 = await fetch(`${serverUrl}/api/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'testuser_pw', password: '12345' })
+    });
+    const data3 = await res3.json();
+    check(res3.status === 400 && data3.error.includes('at least 6 characters'), '密码太短被拒绝');
+
+    const { loginData } = await registerAndLogin('auth_check_user', 'password123');
+    check(Boolean(loginData.token), '合法用户注册并登录成功');
+    check(loginData.user && !('password_hash' in loginData.user), '登录响应不泄露 password_hash');
 }
 
-// ==================== 测试用例 ====================
+async function testRoomLifecycleAndConcurrency() {
+    log('\n=== 测试2: 房间管理、并发保护与空房回收 ===', 'blue');
 
-// 测试1: 输入验证测试
-async function testInputValidation() {
-    log('\n=== 测试1: 输入验证 ===', 'blue');
+    const { token } = await registerAndLogin('room_host_1', 'password123');
+    const client = await createTestClient(token);
 
-    try {
-        // 测试无效用户名
-        const res1 = await fetch(`${SERVER_URL}/api/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username: 'ab', password: 'password123' })
-        });
-        const data1 = await res1.json();
-        assert(data1.error && data1.error.includes('at least 3 characters'), '用户名太短被拒绝');
+    const createdPromise = waitForEvent(client, 'roomCreated');
+    client.emit('createRoom', 'Room A');
+    client.emit('createRoom', 'Room B');
+    client.emit('createRoom', 'Room C');
+    const roomId = await createdPromise;
+    await wait(150);
 
-        // 测试无效字符
-        const res2 = await fetch(`${SERVER_URL}/api/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username: 'test@user', password: 'password123' })
-        });
-        const data2 = await res2.json();
-        assert(data2.error && data2.error.includes('letters, numbers'), '特殊字符被拒绝');
+    check(typeof roomId === 'string' && roomId.startsWith('room_'), '房间创建成功且拒绝重复并发创建');
+    check(Object.keys(appInstance.rooms).length === 1, '只创建了一个房间实例');
 
-        // 测试密码太短
-        const res3 = await fetch(`${SERVER_URL}/api/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username: 'testuser', password: '12345' })
-        });
-        const data3 = await res3.json();
-        assert(data3.error && data3.error.includes('at least 6 characters'), '密码太短被拒绝');
+    client.emit('joinRoom', roomId);
+    await waitForEvent(client, 'roomState');
 
-    } catch (error) {
-        log(`输入验证测试失败: ${error.message}`, 'red');
+    const errPromise = waitForEvent(client, 'error');
+    client.emit('startGame', roomId);
+    const startErr = await errPromise;
+    check(startErr.includes('Room not full'), '房间未满时不能开始游戏');
+
+    // Leaving as last player should clean up the zombie room
+    client.emit('leaveRoom', roomId);
+    await wait(150);
+    check(!appInstance.rooms[roomId], '所有玩家离开后空房间被自动回收');
+
+    // Host can now create a new room cleanly
+    const created2 = waitForEvent(client, 'roomCreated');
+    client.emit('createRoom', 'Room Recreated');
+    const roomId2 = await created2;
+    check(Boolean(roomId2) && roomId2 !== roomId, '离开空房间后可重新创建新房间');
+
+    client.emit('joinRoom', roomId2);
+    await waitForEvent(client, 'roomState');
+    client.disconnect();
+    await wait(150);
+    check(!appInstance.rooms[roomId2], '等待房主断线后空房间自动回收');
+}
+
+async function testAvatarSecurityAndValidation() {
+    log('\n=== 测试3: Avatar 鉴权与校验 ===', 'blue');
+
+    const { token: tokenA } = await registerAndLogin('avatar_user_a', 'password123');
+    const { token: tokenB } = await registerAndLogin('avatar_user_b', 'password123');
+
+    const unauthRes = await fetch(`${serverUrl}/api/updateAvatar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'avatar_user_a', avatar: 'data:image/png;base64,AA==' })
+    });
+    check(unauthRes.status === 401, '未鉴权修改头像被拒绝 (401)');
+
+    const crossRes = await fetch(`${serverUrl}/api/updateAvatar`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tokenB}`
+        },
+        body: JSON.stringify({ username: 'avatar_user_a', avatar: 'data:image/png;base64,AA==' })
+    });
+    check(crossRes.status === 403, '越权修改他人头像被拒绝 (403)');
+
+    const hugeAvatar = 'data:image/png;base64,' + 'A'.repeat(150000);
+    const hugeRes = await fetch(`${serverUrl}/api/updateAvatar`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tokenA}`
+        },
+        body: JSON.stringify({ avatar: hugeAvatar })
+    });
+    const hugeData = await hugeRes.json();
+    check(hugeRes.status === 400 && hugeData.error.includes('Invalid avatar'), '过大 Avatar 返回 JSON 400 拒绝');
+
+    const validSvg = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5"/></svg>').toString('base64')}`;
+    const okRes = await fetch(`${serverUrl}/api/updateAvatar`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${tokenA}`
+        },
+        body: JSON.stringify({ avatar: validSvg })
+    });
+    const okData = await okRes.json();
+    check(okRes.status === 200 && okData.success === true, '合法 Avatar 更新成功');
+}
+
+async function testFullFourPlayerMatchAndReconnect() {
+    log('\n=== 测试4: 4人完整对局、断线重连、结算与战绩 ===', 'blue');
+
+    const names = ['p1_match', 'p2_match', 'p3_match', 'p4_match'];
+    const players = [];
+
+    for (const name of names) {
+        const { token } = await registerAndLogin(name, 'password123');
+        const socket = await createTestClient(token);
+        const state = { name, token, socket, hand: [], seatId: -1, latestGameState: null };
+        socket.on('yourHand', (hand) => { state.hand = hand; });
+        socket.on('gameState', (gs) => { state.latestGameState = gs; });
+        players.push(state);
     }
-}
 
-// 测试2: 房间创建和管理
-async function testRoomManagement() {
-    log('\n=== 测试2: 房间创建和管理 ===', 'blue');
+    // Host creates room
+    const roomCreated = waitForEvent(players[0].socket, 'roomCreated');
+    players[0].socket.emit('createRoom', 'Full Match Room');
+    const roomId = await roomCreated;
 
-    try {
-        const username = 'testplayer' + Date.now();
-        const token = await registerAndLogin(username, 'password123');
-        const client = await createTestClient(token, 'TestPlayer');
+    // All 4 join
+    for (const p of players) {
+        const roomStateP = waitForEvent(p.socket, 'roomState');
+        p.socket.emit('joinRoom', roomId);
+        await roomStateP;
+    }
 
-        let roomCreated = false;
-        let roomId = null;
+    // Wait for passing phase
+    const startDeadline = Date.now() + 5000;
+    while (Date.now() < startDeadline) {
+        if (players[0].latestGameState && players[0].latestGameState.gamePhase === 'passing') break;
+        await wait(50);
+    }
+    check(players[0].latestGameState?.gamePhase === 'passing', '4人满员后自动开始并进入传牌阶段');
 
-        client.on('roomCreated', (id) => {
-            roomCreated = true;
-            roomId = id;
+    // Sync seat IDs
+    const gs0 = players[0].latestGameState;
+    players.forEach(p => {
+        const found = gs0.players.find(gp => gp.username === p.name);
+        p.seatId = found ? found.id : -1;
+    });
+
+    // Reject invalid pass cards
+    const invalidPassErr = waitForEvent(players[0].socket, 'error');
+    players[0].socket.emit('passCards', [{ suit: 'X', rank: '99' }]);
+    const passErrMsg = await invalidPassErr;
+    check(passErrMsg.includes('Must pass exactly 3 valid cards'), '非法传牌被服务端拒绝');
+
+    // First player passes 3 cards, then attempts duplicate pass
+    const acceptedP = waitForEvent(players[0].socket, 'passAccepted');
+    players[0].socket.emit('passCards', players[0].hand.slice(0, 3));
+    await acceptedP;
+
+    const dupPassErr = waitForEvent(players[0].socket, 'error');
+    players[0].socket.emit('passCards', players[0].hand.slice(0, 3));
+    const dupMsg = await dupPassErr;
+    check(dupMsg.includes('already passed'), '同一轮重复传牌被拒绝');
+
+    // Remaining 3 players pass
+    for (let i = 1; i < 4; i++) {
+        players[i].socket.emit('passCards', players[i].hand.slice(0, 3));
+    }
+
+    // Wait for playing phase
+    while (players[0].latestGameState?.gamePhase !== 'playing') {
+        await wait(30);
+    }
+    check(players[0].latestGameState.gamePhase === 'playing', '4人传牌完成后进入出牌阶段');
+
+    // Test mid-game disconnect & reconnect restores gameState + yourHand
+    const targetPlayer = players[1];
+    const handBeforeDisconnect = [...targetPlayer.hand];
+    targetPlayer.socket.disconnect();
+    await wait(100);
+
+    const reconnectedSocket = await createTestClient(targetPlayer.token);
+    const activeInfo = reconnectedSocket.activeRoomInfo || await waitForEvent(reconnectedSocket, 'activeRoom');
+    check(activeInfo.roomId === roomId, '断线重连后服务端推送 activeRoom 提示恢复对局');
+
+    const restoredStateP = waitForEvent(reconnectedSocket, 'gameState');
+    const restoredHandP = waitForEvent(reconnectedSocket, 'yourHand');
+    reconnectedSocket.emit('joinRoom', roomId);
+    const [restoredState, restoredHand] = await Promise.all([restoredStateP, restoredHandP]);
+    check(restoredState.gamePhase === 'playing' && restoredHand.length === handBeforeDisconnect.length, '重连加入房间后完整恢复手牌与对局状态');
+
+    targetPlayer.socket = reconnectedSocket;
+    targetPlayer.hand = restoredHand;
+    targetPlayer.latestGameState = restoredState;
+    reconnectedSocket.on('yourHand', (hand) => { targetPlayer.hand = hand; });
+    reconnectedSocket.on('gameState', (gs) => { targetPlayer.latestGameState = gs; });
+
+    // Lower targetScore via live room scores so this single round finishes the match cleanly
+    const liveRoom = appInstance.rooms[roomId];
+    liveRoom.players.forEach(p => { p.score = 90; });
+
+    let gameOverResults = null;
+    players[0].socket.once('gameOver', (res) => { gameOverResults = res; });
+
+    // Play all 13 tricks using valid moves (and handle moon choice if it happens)
+    players.forEach(p => {
+        p.socket.on('shootTheMoonOption', () => {
+            p.socket.emit('chooseMoonOption', 'add');
         });
+    });
 
-        // 创建房间
-        client.emit('createRoom', 'Test Room');
-        await wait(500);
-        assert(roomCreated, '房间创建成功');
+    const matchDeadline = Date.now() + 15000;
+    while (!gameOverResults && Date.now() < matchDeadline) {
+        const gs = players[0].latestGameState;
+        if (gs && gs.gamePhase === 'playing' && gs.currentTrick.length < 4) {
+            const actor = players.find(p => p.seatId === gs.currentTurn);
+            if (actor && actor.hand.length > 0) {
+                const legalCard = actor.hand.find(c => validatePlayCard({
+                    hand: actor.hand,
+                    card: c,
+                    currentTrick: gs.currentTrick,
+                    heartsBroken: gs.heartsBroken,
+                    tricksPlayed: gs.tricksPlayed
+                }).ok);
+                assert.ok(legalCard, 'Expected at least one legal card');
+                const expectedTrickLen = gs.currentTrick.length + 1;
+                actor.socket.emit('playCard', legalCard);
 
-        // 尝试重复创建房间
-        let errorReceived = false;
-        client.on('error', (msg) => {
-            if (msg.includes('already have an active room')) {
-                errorReceived = true;
+                // Wait until trick advances or resolves
+                const stepDeadline = Date.now() + 1000;
+                while (Date.now() < stepDeadline) {
+                    const nextGs = players[0].latestGameState;
+                    if (!nextGs || nextGs.gamePhase !== 'playing' || nextGs.currentTrick.length >= expectedTrickLen || nextGs.currentTrick.length === 0) {
+                        break;
+                    }
+                    await wait(15);
+                }
             }
-        });
-
-        client.emit('createRoom', 'Another Room');
-        await wait(500);
-        assert(errorReceived, '防止重复创建房间');
-
-        client.disconnect();
-
-    } catch (error) {
-        log(`房间管理测试失败: ${error.message}`, 'red');
-    }
-}
-
-// 测试3: 并发操作保护
-async function testConcurrentOperations() {
-    log('\n=== 测试3: 并发操作保护 ===', 'blue');
-
-    try {
-        const username = 'concurrent' + Date.now();
-        const token = await registerAndLogin(username, 'password123');
-        const client = await createTestClient(token, 'ConcurrentTest');
-
-        let roomId = null;
-        client.on('roomCreated', (id) => {
-            roomId = id;
-        });
-
-        // 快速连续创建多个房间
-        client.emit('createRoom', 'Room 1');
-        client.emit('createRoom', 'Room 2');
-        client.emit('createRoom', 'Room 3');
-
-        await wait(1000);
-
-        // 应该只创建了一个房间，其他的被拒绝
-        assert(roomId !== null, '至少创建了一个房间');
-        log('  (其他重复创建应该被服务器拒绝)', 'yellow');
-
-        client.disconnect();
-
-    } catch (error) {
-        log(`并发操作测试失败: ${error.message}`, 'red');
-    }
-}
-
-// 测试4: 游戏状态验证
-async function testGameStateValidation() {
-    log('\n=== 测试4: 游戏状态验证 ===', 'blue');
-
-    try {
-        const username = 'statetest' + Date.now();
-        const token = await registerAndLogin(username, 'password123');
-        const client = await createTestClient(token, 'StateTest');
-
-        let roomId = null;
-        client.on('roomCreated', (id) => {
-            roomId = id;
-            client.emit('joinRoom', id);
-        });
-
-        client.emit('createRoom', 'State Test Room');
-        await wait(500);
-
-        // 尝试在房间未满时开始游戏
-        let errorReceived = false;
-        client.on('error', (msg) => {
-            if (msg.includes('Room not full')) {
-                errorReceived = true;
-            }
-        });
-
-        client.emit('startGame', roomId);
-        await wait(500);
-        assert(errorReceived, '房间未满时不能开始游戏');
-
-        client.disconnect();
-
-    } catch (error) {
-        log(`游戏状态验证测试失败: ${error.message}`, 'red');
-    }
-}
-
-// 测试5: 卡牌验证
-async function testCardValidation() {
-    log('\n=== 测试5: 卡牌验证 ===', 'blue');
-
-    try {
-        const username = 'cardtest' + Date.now();
-        const token = await registerAndLogin(username, 'password123');
-        const client = await createTestClient(token, 'CardTest');
-
-        let roomId = null;
-        client.on('roomCreated', (id) => {
-            roomId = id;
-        });
-
-        client.emit('createRoom', 'Card Test Room');
-        await wait(500);
-
-        // 测试传牌验证
-        let errorCount = 0;
-        client.on('error', (msg) => {
-            if (msg.includes('Must pass exactly 3 valid cards')) {
-                errorCount++;
-            }
-        });
-
-        // 发送无效的传牌数据
-        client.emit('passCards', [{ suit: 'X', rank: '99' }]); // 无效卡牌
-        await wait(300);
-
-        client.emit('passCards', [1, 2, 3]); // 错误格式
-        await wait(300);
-
-        assert(errorCount > 0, '无效卡牌被拒绝');
-
-        client.disconnect();
-
-    } catch (error) {
-        log(`卡牌验证测试失败: ${error.message}`, 'red');
-    }
-}
-
-// 测试6: Avatar更新验证
-async function testAvatarValidation() {
-    log('\n=== 测试6: Avatar验证 ===', 'blue');
-
-    try {
-        const username = 'avatartest' + Date.now();
-        await registerAndLogin(username, 'password123');
-
-        // 测试过大的avatar
-        const hugeAvatar = 'data:image/png;base64,' + 'A'.repeat(150000);
-        const res = await fetch(`${SERVER_URL}/api/updateAvatar`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, avatar: hugeAvatar })
-        });
-
-        const data = await res.json();
-        assert(data.error && data.error.includes('Invalid avatar'), 'Avatar过大被拒绝');
-
-    } catch (error) {
-        log(`Avatar验证测试失败: ${error.message}`, 'red');
-    }
-}
-
-// 测试7: 断线重连
-async function testReconnection() {
-    log('\n=== 测试7: 断线重连机制 ===', 'blue');
-
-    try {
-        const username = 'reconnect' + Date.now();
-        const token = await registerAndLogin(username, 'password123');
-        const client1 = await createTestClient(token, 'ReconnectTest');
-
-        let roomId = null;
-        client1.on('roomCreated', (id) => {
-            roomId = id;
-        });
-
-        client1.emit('createRoom', 'Reconnect Test');
-        await wait(500);
-
-        // 断开连接
-        client1.disconnect();
-        await wait(500);
-
-        // 重新连接
-        const client2 = await createTestClient(token, 'ReconnectTest2');
-
-        let roomStateReceived = false;
-        client2.on('roomState', () => {
-            roomStateReceived = true;
-        });
-
-        // 尝试重新加入房间
-        if (roomId) {
-            client2.emit('joinRoom', roomId);
-            await wait(1000);
         }
-
-        assert(true, '重连机制正常工作');
-
-        client2.disconnect();
-
-    } catch (error) {
-        log(`重连测试失败: ${error.message}`, 'red');
+        await wait(25);
     }
-}
 
-// ==================== 主测试流程 ====================
+    check(Array.isArray(gameOverResults) && gameOverResults.length === 4, '完整打完一局并触发 gameOver 结算');
+    const nonZeroTotal = gameOverResults ? gameOverResults.reduce((s, r) => s + r.score, 0) : 0;
+    check(nonZeroTotal > 0, 'gameOver 推送的是实际最终分数（而非归零后的 0）');
+
+    // Verify match_history has exactly 1 record per player (no duplicates!)
+    const histRes = await fetch(`${serverUrl}/api/history/p1_match`);
+    const histData = await histRes.json();
+    check(histData.history.length === 1, '每局结束后每位玩家仅写入 1 条战绩记录（无重复）');
+
+    const profRes = await fetch(`${serverUrl}/api/profile/p1_match`);
+    const profData = await profRes.json();
+    check(profData.user && profData.user.games_played === 1 && typeof profData.user.rank === 'number', '个人资料接口正确返回实时战绩和排名');
+
+    players.forEach(p => p.socket.disconnect());
+}
 
 async function runAllTests() {
     log('========================================', 'cyan');
-    log('   红心大战游戏自动化测试', 'cyan');
+    log('   红心大战自动化集成测试', 'cyan');
     log('========================================', 'cyan');
 
+    appInstance = createApp({
+        dbPath: ':memory:',
+        port: 0,
+        trickDelayMs: 25,
+        nextRoundDelayMs: 50,
+        autoStartCountdownSec: 0.2,
+        gameOverRestartDelayMs: 5000
+    });
+
+    const address = await appInstance.listen(0, '127.0.0.1');
+    serverUrl = `http://127.0.0.1:${address.port}`;
+
     try {
-        await testInputValidation();
-        await wait(500);
-
-        await testRoomManagement();
-        await wait(500);
-
-        await testConcurrentOperations();
-        await wait(500);
-
-        await testGameStateValidation();
-        await wait(500);
-
-        await testCardValidation();
-        await wait(500);
-
-        await testAvatarValidation();
-        await wait(500);
-
-        await testReconnection();
-
+        await testInputValidationAndAuth();
+        await testRoomLifecycleAndConcurrency();
+        await testAvatarSecurityAndValidation();
+        await testFullFourPlayerMatchAndReconnect();
     } catch (error) {
-        log(`\n测试执行出错: ${error.message}`, 'red');
+        failedTests++;
+        log(`\n测试执行出错: ${error.stack || error.message}`, 'red');
+    } finally {
+        await appInstance.close();
     }
 
-    // 输出测试结果
     log('\n========================================', 'cyan');
     log('   测试结果汇总', 'cyan');
     log('========================================', 'cyan');
@@ -402,20 +418,18 @@ async function runAllTests() {
     log(`通过: ${passedTests}`, 'green');
     log(`失败: ${failedTests}`, 'red');
 
-    const passRate = totalTests > 0 ? ((passedTests / totalTests) * 100).toFixed(2) : 0;
-    log(`通过率: ${passRate}%`, passRate > 90 ? 'green' : 'yellow');
+    const passRate = totalTests > 0 ? ((passedTests / totalTests) * 100).toFixed(2) : '0.00';
+    log(`通过率: ${passRate}%`, failedTests === 0 ? 'green' : 'red');
 
     process.exit(failedTests > 0 ? 1 : 0);
 }
 
-// 设置超时
 setTimeout(() => {
     log('\n测试超时！', 'red');
     process.exit(1);
-}, TEST_TIMEOUT);
+}, TEST_TIMEOUT_MS).unref();
 
-// 运行测试
 runAllTests().catch(error => {
-    log(`\n致命错误: ${error.message}`, 'red');
+    log(`\n致命错误: ${error.stack || error.message}`, 'red');
     process.exit(1);
 });

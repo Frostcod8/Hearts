@@ -1,14 +1,25 @@
 {
   "name": "hearts-lan",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "node test-game.js",
-    "start": "node server.js"
+  "version": "1.1.0",
+  "description": "Multiplayer LAN Hearts card game built with Express, Socket.IO, and SQLite",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
   },
-  "keywords": [],
-  "author": "",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/rules.test.js && node test-game.js",
+    "test:unit": "node --test test/rules.test.js",
+    "test:integration": "node test-game.js"
+  },
+  "keywords": [
+    "hearts",
+    "card-game",
+    "multiplayer",
+    "socket.io",
+    "lan"
+  ],
+  "author": "Frostcod8",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {

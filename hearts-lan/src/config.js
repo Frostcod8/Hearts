@@ -1,0 +1,29 @@
+const path = require('path');
+
+const DEFAULT_JWT_SECRET = 'hearts-lan-dev-secret-change-in-production';
+
+function createConfig(overrides = {}) {
+    const jwtSecret = overrides.jwtSecret || process.env.JWT_SECRET || DEFAULT_JWT_SECRET;
+    return {
+        port: Number(overrides.port ?? process.env.PORT ?? 3000),
+        jwtSecret,
+        isDefaultJwtSecret: jwtSecret === DEFAULT_JWT_SECRET,
+        jwtExpiresIn: overrides.jwtExpiresIn || process.env.JWT_EXPIRES_IN || '7d',
+        dbPath: overrides.dbPath || process.env.DB_PATH || path.join(__dirname, '..', 'hearts.db'),
+        jsonBodyLimit: overrides.jsonBodyLimit || '256kb',
+        avatarMaxLength: overrides.avatarMaxLength ?? 100000,
+        usernameMinLength: overrides.usernameMinLength ?? 3,
+        usernameMaxLength: overrides.usernameMaxLength ?? 30,
+        passwordMinLength: overrides.passwordMinLength ?? 6,
+        passwordMaxLength: overrides.passwordMaxLength ?? 100,
+        roomNameMaxLength: overrides.roomNameMaxLength ?? 30,
+        targetScore: overrides.targetScore ?? 100,
+        trickDelayMs: overrides.trickDelayMs ?? 1500,
+        nextRoundDelayMs: overrides.nextRoundDelayMs ?? 5000,
+        autoStartCountdownSec: overrides.autoStartCountdownSec ?? 3,
+        gameOverRestartDelayMs: overrides.gameOverRestartDelayMs ?? 5000,
+        abandonedRoomCleanupMs: overrides.abandonedRoomCleanupMs ?? 5 * 60 * 1000
+    };
+}
+
+module.exports = { createConfig, DEFAULT_JWT_SECRET };
