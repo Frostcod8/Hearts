@@ -3,8 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#1b5e20">
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231b5e20'/%3E%3Ctext x='50' y='68' font-size='58' text-anchor='middle' fill='%23ef5350'%3E%E2%99%A5%3C/text%3E%3C/svg%3E">
+    <meta name="description" content="Hearts Online — Classic 4-player multiplayer Hearts card game with smart AI bots, custom rules, and responsive tabletop play.">
+    <meta name="theme-color" content="#0f3d23">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230f3d23'/%3E%3Ctext x='50' y='68' font-size='58' text-anchor='middle' fill='%23ef5350'%3E%E2%99%A5%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <title>Hearts Online</title>
     <link rel="stylesheet" href="style.css">
 </head>
@@ -167,6 +171,9 @@
         </div>
 
         <div class="table">
+            <div class="table-felt-inlay" aria-hidden="true">
+                <span class="table-crest">♠ ♥ ♦ ♣</span>
+            </div>
             <!-- Pass Arrow -->
             <div id="pass-arrow" class="hidden">➤</div>
 
@@ -319,12 +326,17 @@
         <!-- Card Effects Overlay -->
         <div id="effect-overlay" class="hidden">
             <div id="qs-effect" class="hidden">
-                <div class="qs-card">Q♠</div>
+                <div class="qs-card">
+                    <span class="qs-corner">Q♠</span>
+                    <span class="qs-center">♠</span>
+                </div>
                 <div class="qs-text">QUEEN TAKEN!</div>
+                <div class="effect-sub">+13 PENALTY POINTS</div>
             </div>
             <div id="heart-break-effect" class="hidden">
                 <div class="broken-heart">💔</div>
                 <div class="heart-text">HEARTS BROKEN!</div>
+                <div class="effect-sub">HEARTS MAY NOW BE LED</div>
             </div>
         </div>
     </div>

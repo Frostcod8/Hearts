@@ -1490,7 +1490,9 @@ function renderRoomUI(room) {
 
 function renderSeats(players, gameState, roomInfo) {
     const activeUsername = getUsernameFromToken();
+    const isPlayingNow = Boolean(gameState && gameState.gamePhase && gameState.gamePhase !== 'waiting');
     const canHostKick = Boolean(
+        !isPlayingNow &&
         roomInfo &&
         roomInfo.status === 'waiting' &&
         roomInfo.hostId === activeUsername
@@ -1572,9 +1574,20 @@ function renderSeats(players, gameState, roomInfo) {
             if (backContainer && posId !== 'player-me') {
                 backContainer.innerHTML = '';
                 if (typeof p.cardCount === 'number' && p.cardCount > 0) {
+                    const fanCount = Math.min(5, p.cardCount);
+                    const fan = document.createElement('div');
+                    fan.className = 'mini-fan';
+                    for (let i = 0; i < fanCount; i++) {
+                        const mini = document.createElement('div');
+                        mini.className = 'mini-card-back';
+                        const offset = fanCount > 1 ? ((i / (fanCount - 1)) - 0.5) * 18 : 0;
+                        mini.style.setProperty('--mini-rot', `${offset.toFixed(1)}deg`);
+                        fan.appendChild(mini);
+                    }
                     const badge = document.createElement('span');
                     badge.className = 'card-back-badge';
-                    badge.textContent = `🂠 ${p.cardCount}`;
+                    badge.textContent = String(p.cardCount);
+                    backContainer.appendChild(fan);
                     backContainer.appendChild(badge);
                 }
             }
@@ -1711,25 +1724,58 @@ function updateGameUI(state) {
 }
 
 function renderTrick(trick) {
-    trickAreaEl.innerHTML = '';
     const base = getBaseSeatIndex();
-    trick.forEach(play => {
+    const desiredKeys = trick.map(play => `${play.playerId}:${cardKey(play.card)}`);
+    const existingNodes = new Map();
+    trickAreaEl.querySelectorAll('.trick-card').forEach(node => {
+        existingNodes.set(node.dataset.trickKey, node);
+    });
+
+    // Clear if trick reset or shrunk
+    if (desiredKeys.length === 0) {
+        trickAreaEl.innerHTML = '';
+        return;
+    }
+
+    // Remove stale cards no longer in currentTrick
+    for (const [k, node] of existingNodes.entries()) {
+        if (!desiredKeys.includes(k)) {
+            node.remove();
+            existingNodes.delete(k);
+        }
+    }
+
+    const posRotations = { bottom: '-1.5deg', left: '-2.5deg', top: '1.5deg', right: '2.5deg' };
+
+    trick.forEach((play, idx) => {
+        const key = desiredKeys[idx];
         const relativeIndex = (play.playerId - base + 4) % 4;
         let pos = 'right';
         if (relativeIndex === 0) pos = 'bottom';
         else if (relativeIndex === 1) pos = 'left';
         else if (relativeIndex === 2) pos = 'top';
 
-        const cardEl = createCardElement(play.card);
-        cardEl.classList.add('trick-card');
+        let cardEl = existingNodes.get(key);
+        if (!cardEl) {
+            cardEl = createCardElement(play.card);
+            cardEl.classList.add('trick-card');
+            cardEl.dataset.trickKey = key;
+            cardEl.style.setProperty('--trick-rot', posRotations[pos] || '0deg');
+            trickAreaEl.appendChild(cardEl);
+        }
         cardEl.dataset.pos = pos;
-        trickAreaEl.appendChild(cardEl);
+        cardEl.style.zIndex = String(10 + idx);
     });
 }
 
 function createCardElement(card) {
     const el = document.createElement('div');
     el.className = `card ${['H', 'D'].includes(card.suit) ? 'red' : 'black'}`;
+    if (card.suit === 'S' && card.rank === 'Q') {
+        el.classList.add('card-qs');
+    } else if (card.suit === 'D' && card.rank === 'J' && latestGameState?.rules?.jackOfDiamonds) {
+        el.classList.add('card-jd');
+    }
     const suitSymbol = getSuitSymbol(card.suit);
 
     const topCorner = document.createElement('div');
@@ -1793,9 +1839,20 @@ function renderHand() {
     }
 
     let playableOrder = 0;
-    myHandData.forEach(card => {
+    const totalCards = myHandData.length;
+    const isNarrow = window.innerWidth <= 640;
+    const maxAngle = isNarrow ? 2.2 : Math.min(6.5, totalCards * 0.55);
+    const maxArcDrop = isNarrow ? 3 : Math.min(10, totalCards * 0.8);
+
+    myHandData.forEach((card, idx) => {
         const cardEl = createCardElement(card);
         const key = cardKey(card);
+
+        const norm = totalCards > 1 ? ((idx / (totalCards - 1)) * 2 - 1) : 0; // -1 .. +1
+        const rotDeg = norm * maxAngle;
+        const arcY = norm * norm * maxArcDrop;
+        cardEl.style.setProperty('--card-rot', `${rotDeg.toFixed(2)}deg`);
+        cardEl.style.setProperty('--card-arc-y', `${arcY.toFixed(1)}px`);
 
         if (newlyReceivedKeys.has(key)) {
             cardEl.classList.add('card-new');
