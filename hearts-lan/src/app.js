@@ -13,8 +13,28 @@ function createApp(configOverrides = {}) {
     const rooms = {};
 
     const app = express();
+    app.set('trust proxy', config.trustProxy);
+
     const server = http.createServer(app);
-    const io = new Server(server);
+    const ioOptions = config.corsOrigin
+        ? { cors: { origin: config.corsOrigin, methods: ['GET', 'POST'] } }
+        : {};
+    const io = new Server(server, ioOptions);
+
+    // Basic security headers for public internet deployment
+    app.use((req, res, next) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+        res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        next();
+    });
+
+    // Expose shared Hearts rules engine to browser client (single source of truth)
+    const rulesFilePath = path.join(__dirname, 'game', 'rules.js');
+    app.get('/js/rules.js', (req, res) => {
+        res.type('application/javascript');
+        res.sendFile(rulesFilePath);
+    });
 
     const { notifyAvatarUpdated } = registerSocketHandlers({ io, db, rooms, config });
 
@@ -27,7 +47,6 @@ function createApp(configOverrides = {}) {
 
     app.use('/api', createAuthRouter({ db, config, onAvatarUpdated: notifyAvatarUpdated }));
 
-    // JSON error handler for malformed payloads or oversized bodies
     app.use((err, req, res, next) => {
         if (!err) return next();
         if (err.type === 'entity.too.large') {

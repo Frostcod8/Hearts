@@ -106,6 +106,17 @@ function validatePlayCard({ hand, card, currentTrick, heartsBroken, tricksPlayed
     return { ok: true, card: canonicalCard };
 }
 
+function getLegalCards({ hand, currentTrick, heartsBroken, tricksPlayed }) {
+    if (!Array.isArray(hand)) return [];
+    return hand.filter(card => validatePlayCard({
+        hand,
+        card,
+        currentTrick,
+        heartsBroken,
+        tricksPlayed
+    }).ok);
+}
+
 function getTrickWinner(trick, leadSuit) {
     let winnerIndex = -1;
     let highestValue = -1;
@@ -150,7 +161,7 @@ function rankPlayers(players, targetScore = 100) {
     });
 }
 
-module.exports = {
+const HeartsRules = {
     SUITS,
     RANKS,
     createDeck,
@@ -160,7 +171,15 @@ module.exports = {
     findCardInHand,
     validatePassCards,
     validatePlayCard,
+    getLegalCards,
     getTrickWinner,
     getPassTargetIndex,
     rankPlayers
 };
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = HeartsRules;
+} else if (typeof window !== 'undefined') {
+    window.HeartsRules = HeartsRules;
+}
+

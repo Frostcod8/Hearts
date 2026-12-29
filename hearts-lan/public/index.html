@@ -2,15 +2,18 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hearts LAN</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#1b5e20">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%231b5e20'/%3E%3Ctext x='50' y='68' font-size='58' text-anchor='middle' fill='%23ef5350'%3E%E2%99%A5%3C/text%3E%3C/svg%3E">
+    <title>Hearts Online</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <!-- Login / Register Screen -->
     <div id="login-screen">
         <div class="login-box">
-            <h1>Hearts LAN</h1>
+            <h1>♠ Hearts ♥</h1>
+            <p class="subtitle">Classic 4-Player Card Game · Smart AI &amp; Multiplayer</p>
             <div class="auth-tabs">
                 <button type="button" id="tab-login" class="active">Login</button>
                 <button type="button" id="tab-register">Register</button>
@@ -20,6 +23,8 @@
                 <input type="password" id="password" placeholder="Password (6+ chars)" maxlength="100" autocomplete="current-password" required>
                 <button type="submit" id="auth-btn">Login</button>
             </form>
+            <div class="auth-divider"><span>or</span></div>
+            <button type="button" id="guest-btn" class="secondary-btn">⚡ Quick Play as Guest</button>
             <p id="status-msg"></p>
         </div>
     </div>
@@ -27,21 +32,32 @@
     <!-- Lobby Screen -->
     <div id="lobby-screen" class="hidden">
         <div class="lobby-header">
-            <h2>Game Lobby</h2>
+            <h2>♠ Hearts Lobby</h2>
             <div class="lobby-controls">
                 <span id="lobby-username" class="lobby-user-label"></span>
-                <button type="button" id="show-profile-btn">My Profile</button>
+                <button type="button" id="show-profile-btn">Profile</button>
                 <button type="button" id="logout-btn">Logout</button>
             </div>
         </div>
         <div class="lobby-content">
             <div class="room-list-container">
-                <h3>Available Rooms</h3>
+                <div class="panel-header">
+                    <h3>Available Rooms</h3>
+                    <button type="button" id="quick-ai-btn" class="accent-btn">🤖 Solo vs AI</button>
+                </div>
                 <ul id="room-list"></ul>
                 <form class="create-room" id="create-room-form">
                     <input type="text" id="new-room-name" placeholder="Room Name" maxlength="30">
                     <button type="submit" id="create-room-btn">Create Room</button>
                 </form>
+            </div>
+
+            <div class="leaderboard-container">
+                <div class="panel-header">
+                    <h3>🏆 Leaderboard</h3>
+                    <button type="button" id="refresh-leaderboard-btn" class="ghost-btn" title="Refresh">↻</button>
+                </div>
+                <ul id="leaderboard-list"></ul>
             </div>
         </div>
     </div>
@@ -50,26 +66,29 @@
     <div id="profile-modal" class="modal-overlay hidden">
         <div class="modal-content large">
             <h2>My Profile</h2>
+            <p id="guest-profile-note" class="guest-note hidden">You are playing as a guest. Register an account to save your stats, match history, and custom avatar.</p>
             <div id="profile-stats"></div>
 
-            <h3>Avatar</h3>
-            <div id="avatar-section">
-                <div class="avatar-preview">
-                    <img id="current-avatar" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSI1MCIgZmlsbD0iI2RkZCIvPjx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1zaXplPSI0MCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZG9taW5hbnQtYmFzZWxpbmU9Im1pZGRsZSI+8J+YiDwvdGV4dD48L3N2Zz4=" alt="Avatar">
-                </div>
-                <div class="avatar-options">
-                    <button type="button" class="avatar-option" data-avatar="👨‍✈️">👨‍✈️</button>
-                    <button type="button" class="avatar-option" data-avatar="👩‍🚀">👩‍🚀</button>
-                    <button type="button" class="avatar-option" data-avatar="🦸‍♂️">🦸‍♂️</button>
-                    <button type="button" class="avatar-option" data-avatar="🦹‍♀️">🦹‍♀️</button>
-                    <button type="button" class="avatar-option" data-avatar="🧙‍♂️">🧙‍♂️</button>
-                    <button type="button" class="avatar-option" data-avatar="🧚‍♀️">🧚‍♀️</button>
-                    <button type="button" class="avatar-option" data-avatar="🧛‍♂️">🧛‍♂️</button>
-                    <button type="button" class="avatar-option" data-avatar="🧜‍♀️">🧜‍♀️</button>
-                </div>
-                <div class="custom-avatar">
-                    <input type="file" id="avatar-upload" accept="image/png,image/jpeg,image/gif,image/webp">
-                    <button type="button" id="save-avatar-btn">Save Avatar</button>
+            <div id="profile-avatar-wrapper">
+                <h3>Avatar</h3>
+                <div id="avatar-section">
+                    <div class="avatar-preview">
+                        <img id="current-avatar" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSI1MCIgZmlsbD0iI2RkZCIvPjx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1zaXplPSI0MCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZG9taW5hbnQtYmFzZWxpbmU9Im1pZGRsZSI+8J+YiDwvdGV4dD48L3N2Zz4=" alt="Avatar">
+                    </div>
+                    <div class="avatar-options">
+                        <button type="button" class="avatar-option" data-avatar="👨‍✈️">👨‍✈️</button>
+                        <button type="button" class="avatar-option" data-avatar="👩‍🚀">👩‍🚀</button>
+                        <button type="button" class="avatar-option" data-avatar="🦸‍♂️">🦸‍♂️</button>
+                        <button type="button" class="avatar-option" data-avatar="🦹‍♀️">🦹‍♀️</button>
+                        <button type="button" class="avatar-option" data-avatar="🧙‍♂️">🧙‍♂️</button>
+                        <button type="button" class="avatar-option" data-avatar="🧚‍♀️">🧚‍♀️</button>
+                        <button type="button" class="avatar-option" data-avatar="🧛‍♂️">🧛‍♂️</button>
+                        <button type="button" class="avatar-option" data-avatar="🧜‍♀️">🧜‍♀️</button>
+                    </div>
+                    <div class="custom-avatar">
+                        <input type="file" id="avatar-upload" accept="image/png,image/jpeg,image/gif,image/webp">
+                        <button type="button" id="save-avatar-btn">Save Avatar</button>
+                    </div>
                 </div>
             </div>
 
@@ -83,13 +102,19 @@
     <div id="game-screen" class="hidden">
         <div class="info-bar">
             <div class="info-bar-left">
-                <button type="button" id="leave-room-btn">Leave Room</button>
-                <button type="button" id="start-game-btn" class="hidden">Start Game</button>
-                <button type="button" id="in-game-profile-btn">My Profile</button>
+                <button type="button" id="leave-room-btn">Leave</button>
+                <button type="button" id="invite-btn" title="Copy room invite link">Invite</button>
+                <button type="button" id="scores-modal-btn" title="View round-by-round scores">Scores</button>
+                <button type="button" id="last-trick-btn" disabled title="View previous trick">Last Trick</button>
+                <button type="button" id="mute-btn" title="Toggle sound">🔊</button>
+                <button type="button" id="in-game-profile-btn">Profile</button>
             </div>
-            <div id="game-phase">Phase: Waiting</div>
+            <div class="info-bar-center">
+                <div id="game-phase">Waiting</div>
+                <div id="turn-banner" class="hidden"></div>
+            </div>
             <div class="info-bar-right">
-                <span id="hearts-broken-badge" class="hidden">💔 Hearts Broken</span>
+                <span id="hearts-broken-badge" class="hidden">💔 Broken</span>
                 <div id="pass-direction"></div>
             </div>
         </div>
@@ -98,37 +123,54 @@
             <!-- Pass Arrow -->
             <div id="pass-arrow" class="hidden">➤</div>
 
-            <!-- Total Scoreboard (Left Top) -->
-            <div id="total-scoreboard">
+            <!-- Waiting Room Controls (Host AI & Start Controls) -->
+            <div id="bot-controls-bar" class="hidden">
+                <div id="waiting-room-title">Waiting for players...</div>
+                <div id="host-bot-actions" class="bot-actions hidden">
+                    <button type="button" id="add-bot-btn">+ Add AI</button>
+                    <button type="button" id="fill-bots-btn" class="accent-btn">🤖 Fill with AI</button>
+                    <button type="button" id="remove-bot-btn">- Remove AI</button>
+                    <button type="button" id="start-game-btn" class="hidden">▶ Start Now</button>
+                </div>
+            </div>
+
+            <!-- Total Scoreboard (Desktop Left Top) -->
+            <div id="total-scoreboard" class="desktop-scoreboard">
                 <h3>Total Scores</h3>
                 <ul id="total-score-list"></ul>
             </div>
 
-            <!-- Round Scoreboard (Right Top) -->
-            <div id="round-scoreboard">
+            <!-- Round Scoreboard (Desktop Right Top) -->
+            <div id="round-scoreboard" class="desktop-scoreboard">
                 <h3>Round Scores</h3>
                 <ul id="round-score-list"></ul>
             </div>
 
             <!-- Opponents -->
             <div class="player-area top" id="player-top">
+                <div class="emote-bubble hidden"></div>
                 <div class="avatar-container">
                     <img class="avatar-img" src="" alt="">
                     <div class="avatar-name">Empty</div>
+                    <div class="player-mini-score hidden"></div>
                 </div>
                 <div class="card-back-container"></div>
             </div>
             <div class="player-area left" id="player-left">
+                <div class="emote-bubble hidden"></div>
                 <div class="avatar-container">
                     <img class="avatar-img" src="" alt="">
                     <div class="avatar-name">Empty</div>
+                    <div class="player-mini-score hidden"></div>
                 </div>
                 <div class="card-back-container"></div>
             </div>
             <div class="player-area right" id="player-right">
+                <div class="emote-bubble hidden"></div>
                 <div class="avatar-container">
                     <img class="avatar-img" src="" alt="">
                     <div class="avatar-name">Empty</div>
+                    <div class="player-mini-score hidden"></div>
                 </div>
                 <div class="card-back-container"></div>
             </div>
@@ -138,15 +180,30 @@
 
             <!-- My Hand -->
             <div class="player-area bottom" id="player-me">
-                <div class="avatar-container">
-                    <img class="avatar-img" src="" alt="">
-                    <div class="avatar-name">Me</div>
-                </div>
+                <div class="emote-bubble hidden"></div>
+                <div id="tap-hint" class="hidden"></div>
                 <div class="my-hand" id="my-hand"></div>
-                <div class="controls">
-                    <button type="button" id="pass-btn" class="hidden" disabled>Pass Selected Cards</button>
-                    <div class="my-info">
-                        <span id="my-score">Score: 0</span>
+                <div class="bottom-bar">
+                    <div class="me-badge">
+                        <img class="avatar-img small" src="" alt="">
+                        <div class="me-meta">
+                            <div class="avatar-name">Me</div>
+                            <span id="my-score">Score: 0</span>
+                        </div>
+                    </div>
+                    <div class="controls">
+                        <button type="button" id="pass-btn" class="hidden" disabled>Pass Selected (0/3)</button>
+                        <div class="emote-wrapper">
+                            <button type="button" id="emote-toggle-btn" title="Quick emotes">💬</button>
+                            <div id="emote-picker" class="hidden">
+                                <button type="button" class="emote-option" data-emote="👍 Nice!">👍 Nice!</button>
+                                <button type="button" class="emote-option" data-emote="😱 Watch out!">😱 Watch out!</button>
+                                <button type="button" class="emote-option" data-emote="😈 Q♠ Incoming">😈 Q♠ Incoming</button>
+                                <button type="button" class="emote-option" data-emote="⚡ Hurry up!">⚡ Hurry up!</button>
+                                <button type="button" class="emote-option" data-emote="🌙 Shoot the Moon!">🌙 Shoot the Moon!</button>
+                                <button type="button" class="emote-option" data-emote="😂 GG">😂 GG</button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -154,10 +211,30 @@
 
         <div id="notification-area"></div>
 
+        <!-- Round-by-Round Scores Modal -->
+        <div id="round-history-modal" class="modal-overlay hidden">
+            <div class="modal-content large">
+                <h2>Scoreboard &amp; Round History</h2>
+                <div id="round-history-summary"></div>
+                <div id="round-history-table-wrap"></div>
+                <button type="button" id="close-round-history-btn">Close</button>
+            </div>
+        </div>
+
+        <!-- Last Trick Modal -->
+        <div id="last-trick-modal" class="modal-overlay hidden">
+            <div class="modal-content">
+                <h2>Previous Trick</h2>
+                <p id="last-trick-summary"></p>
+                <div id="last-trick-cards" class="last-trick-grid"></div>
+                <button type="button" id="close-last-trick-btn">Close</button>
+            </div>
+        </div>
+
         <!-- Game Over Scoreboard Modal -->
         <div id="scoreboard" class="modal-overlay hidden">
             <div class="modal-content">
-                <h2>Game Over</h2>
+                <h2>🏆 Game Over</h2>
                 <ul id="score-list"></ul>
                 <button type="button" id="close-score">Close</button>
             </div>
@@ -166,7 +243,7 @@
         <!-- Shoot the Moon Choice Modal -->
         <div id="moon-choice-modal" class="modal-overlay hidden">
             <div class="modal-content">
-                <h2>You Shot the Moon!</h2>
+                <h2>🌙 You Shot the Moon!</h2>
                 <p>Choose your reward:</p>
                 <button type="button" id="moon-sub">Subtract 26 from my score</button>
                 <button type="button" id="moon-add">Add 26 to others' scores</button>
@@ -194,6 +271,8 @@
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
+    <script src="/js/rules.js"></script>
+    <script src="sound.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

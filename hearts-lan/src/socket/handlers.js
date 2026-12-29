@@ -12,13 +12,28 @@ const {
     getPassTargetIndex,
     rankPlayers
 } = require('../game/rules');
+const {
+    createRoundMemory,
+    recordPlayInMemory,
+    choosePassCards,
+    choosePlayCard,
+    chooseMoonOption
+} = require('../game/ai');
+
+const ALLOWED_EMOTES = new Set([
+    '👍 Nice!',
+    '😱 Watch out!',
+    '😈 Q♠ Incoming',
+    '⚡ Hurry up!',
+    '🌙 Shoot the Moon!',
+    '😂 GG'
+]);
 
 function logError(context, error, details = {}) {
     console.error(`[ERROR] ${context}:`, error?.message || error, details);
 }
 
 function registerSocketHandlers({ io, db, rooms, config }) {
-    // JWT Auth Middleware for Socket.IO
     io.use((socket, next) => {
         const token = socket.handshake.auth && socket.handshake.auth.token;
         if (!token) {
@@ -65,7 +80,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         return false;
     }
 
-    async function sendUserStats(targetSocketIdOrSocket, username) {
+    async function sendUserStats(targetSocketIdOrSocket, username, isGuest = false) {
+        if (isGuest) return;
         try {
             const row = await db.get(
                 'SELECT username, wins, games_played, shoot_moons, busts FROM users WHERE username = ?',
@@ -96,7 +112,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         }
     }
 
-    async function loadAvatarIntoSeat(room, username) {
+    async function loadAvatarIntoSeat(room, username, isGuest = false) {
+        if (isGuest) return;
         try {
             const row = await db.get('SELECT avatar FROM users WHERE username = ?', [username]);
             if (row && row.avatar) {
@@ -120,6 +137,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             if (rooms[room.id] === room && room.isFull() && room.status === 'waiting') {
                 room.status = 'playing';
                 room.roundNumber = 0;
+                room.roundHistory = [];
                 startRound(room);
             }
         }, countdownSec * 1000);
@@ -132,6 +150,69 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 room.currentTurn = index;
             }
         });
+    }
+
+    function scheduleBotPasses(room) {
+        const bots = room.players.filter(p => p && p.isBot && !p.passedCards);
+        bots.forEach((bot, idx) => {
+            const delay = Math.max(20, config.botThinkDelayMs + idx * Math.min(200, config.botThinkDelayMs));
+            room.scheduleTimer(() => {
+                if (rooms[room.id] !== room || room.status !== 'playing' || room.gamePhase !== 'passing') {
+                    return;
+                }
+                if (bot.passedCards) return;
+                const selected = choosePassCards(bot.hand);
+                applyPassCards(room, bot, selected, null);
+            }, delay);
+        });
+    }
+
+    function scheduleBotTurnIfNeeded(room) {
+        if (rooms[room.id] !== room || room.status !== 'playing' || room.gamePhase !== 'playing') {
+            return;
+        }
+        if (room.currentTrick.length >= 4) return;
+
+        const actor = room.players[room.currentTurn];
+        if (!actor || !actor.isBot) return;
+
+        room.scheduleTimer(() => {
+            if (rooms[room.id] !== room || room.status !== 'playing' || room.gamePhase !== 'playing') {
+                return;
+            }
+            if (room.currentTurn !== actor.id || room.currentTrick.length >= 4) return;
+
+            try {
+                const chosenCard = choosePlayCard({
+                    hand: actor.hand,
+                    currentTrick: room.currentTrick,
+                    heartsBroken: room.heartsBroken,
+                    tricksPlayed: room.tricksPlayed,
+                    playerId: actor.id,
+                    players: room.players,
+                    roundMemory: room.roundMemory
+                });
+                applyPlayCard(room, actor, chosenCard, null);
+            } catch (err) {
+                logError('botPlayCard', err, { roomId: room.id, bot: actor.name });
+            }
+        }, config.botThinkDelayMs);
+    }
+
+    function scheduleBotMoonDecision(room, shooter) {
+        room.scheduleTimer(() => {
+            if (rooms[room.id] !== room || room.gamePhase !== 'moon_decision' || room.moonShooterId !== shooter.id) {
+                return;
+            }
+            const choice = chooseMoonOption({
+                players: room.players,
+                shooterId: shooter.id,
+                targetScore: config.targetScore
+            });
+            applyMoonChoice(room, shooter, choice, null).catch(err => {
+                logError('botMoonChoice', err, { roomId: room.id, bot: shooter.name });
+            });
+        }, Math.max(config.botThinkDelayMs, 50));
     }
 
     function startRound(room) {
@@ -147,9 +228,11 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         });
 
         room.currentTrick = [];
+        room.lastTrick = null;
         room.heartsBroken = false;
         room.tricksPlayed = 0;
         room.moonShooterId = null;
+        room.roundMemory = createRoundMemory();
 
         for (let i = 0; i < 52; i++) {
             room.players[i % 4].hand.push(room.deck[i]);
@@ -170,8 +253,127 @@ function registerSocketHandlers({ io, db, rooms, config }) {
 
         io.to(room.id).emit('gameState', room.getPublicState());
         room.players.forEach(p => {
-            io.to(p.socketId).emit('yourHand', p.hand);
+            if (!p.isBot && p.socketId) {
+                io.to(p.socketId).emit('yourHand', p.hand);
+            }
         });
+
+        if (room.gamePhase === 'passing') {
+            scheduleBotPasses(room);
+        } else {
+            scheduleBotTurnIfNeeded(room);
+        }
+    }
+
+    function applyPlayCard(room, player, card, socket) {
+        if (room.status !== 'playing' || room.gamePhase !== 'playing') {
+            if (socket) socket.emit('error', 'Game is not in playing phase');
+            return;
+        }
+        if (room.currentTrick.length >= 4) {
+            if (socket) socket.emit('error', 'Trick is full');
+            return;
+        }
+        if (player.id !== room.currentTurn) {
+            if (socket) socket.emit('error', 'Not your turn');
+            return;
+        }
+        if (player.isProcessingTurn) {
+            if (socket) socket.emit('error', 'Please wait for previous action to complete');
+            return;
+        }
+
+        player.isProcessingTurn = true;
+
+        const validation = validatePlayCard({
+            hand: player.hand,
+            card,
+            currentTrick: room.currentTrick,
+            heartsBroken: room.heartsBroken,
+            tricksPlayed: room.tricksPlayed
+        });
+
+        if (!validation.ok) {
+            player.isProcessingTurn = false;
+            if (socket) socket.emit('error', validation.error);
+            return;
+        }
+
+        const leadSuit = room.currentTrick.length > 0 ? room.currentTrick[0].card.suit : null;
+        const playedCard = validation.card;
+        player.hand = player.hand.filter(
+            c => !(c.suit === playedCard.suit && c.rank === playedCard.rank)
+        );
+        room.currentTrick.push({ playerId: player.id, card: playedCard });
+        recordPlayInMemory(room.roundMemory, player.id, playedCard, leadSuit);
+
+        if (playedCard.suit === 'H' && !room.heartsBroken) {
+            room.heartsBroken = true;
+            io.to(room.id).emit('effect', { type: 'heartsBroken' });
+        }
+
+        if (!player.isBot && player.socketId) {
+            io.to(player.socketId).emit('yourHand', player.hand);
+        }
+
+        if (room.currentTrick.length < 4) {
+            room.currentTurn = (room.currentTurn + 1) % 4;
+            player.isProcessingTurn = false;
+            io.to(room.id).emit('gameState', room.getPublicState());
+            scheduleBotTurnIfNeeded(room);
+        } else {
+            io.to(room.id).emit('gameState', room.getPublicState());
+            player.isProcessingTurn = false;
+
+            room.scheduleTimer(() => {
+                if (rooms[room.id] !== room || room.status !== 'playing' || !room.isFull()) {
+                    return;
+                }
+                if (room.currentTrick.length !== 4) return;
+
+                const trickLeadSuit = room.currentTrick[0].card.suit;
+                const winnerId = getTrickWinner(room.currentTrick, trickLeadSuit);
+                const winner = room.players[winnerId];
+                if (!winner) return;
+
+                let points = 0;
+                let hasQS = false;
+                const trickSnapshot = room.currentTrick.map(play => {
+                    points += getCardPoints(play.card);
+                    if (play.card.suit === 'S' && play.card.rank === 'Q') hasQS = true;
+                    winner.takenCards.push(play.card);
+                    const p = room.players[play.playerId];
+                    return {
+                        playerId: play.playerId,
+                        name: p ? p.name : `Seat ${play.playerId + 1}`,
+                        card: play.card
+                    };
+                });
+
+                winner.roundScore += points;
+                room.tricksPlayed += 1;
+                room.lastTrick = {
+                    cards: trickSnapshot,
+                    winnerId,
+                    winnerName: winner.name,
+                    points
+                };
+
+                if (hasQS) {
+                    io.to(room.id).emit('effect', { type: 'queenSpades' });
+                }
+
+                room.currentTrick = [];
+                room.currentTurn = winnerId;
+
+                if (room.tricksPlayed >= 13) {
+                    endRound(room);
+                } else {
+                    io.to(room.id).emit('gameState', room.getPublicState());
+                    scheduleBotTurnIfNeeded(room);
+                }
+            }, config.trickDelayMs);
+        }
     }
 
     function handlePlayCard(socket, card) {
@@ -184,95 +386,63 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             if (!room || !player) {
                 return socket.emit('error', 'Player not in a room');
             }
-            if (room.status !== 'playing' || room.gamePhase !== 'playing') {
-                return socket.emit('error', 'Game is not in playing phase');
-            }
-            if (room.currentTrick.length >= 4) {
-                return socket.emit('error', 'Trick is full');
-            }
-            if (player.id !== room.currentTurn) {
-                return socket.emit('error', 'Not your turn');
-            }
-            if (player.isProcessingTurn) {
-                return socket.emit('error', 'Please wait for previous action to complete');
-            }
-
-            player.isProcessingTurn = true;
-
-            const validation = validatePlayCard({
-                hand: player.hand,
-                card,
-                currentTrick: room.currentTrick,
-                heartsBroken: room.heartsBroken,
-                tricksPlayed: room.tricksPlayed
-            });
-
-            if (!validation.ok) {
-                player.isProcessingTurn = false;
-                return socket.emit('error', validation.error);
-            }
-
-            const playedCard = validation.card;
-            player.hand = player.hand.filter(
-                c => !(c.suit === playedCard.suit && c.rank === playedCard.rank)
-            );
-            room.currentTrick.push({ playerId: player.id, card: playedCard });
-
-            if (playedCard.suit === 'H' && !room.heartsBroken) {
-                room.heartsBroken = true;
-                io.to(room.id).emit('effect', { type: 'heartsBroken' });
-            }
-
-            io.to(player.socketId).emit('yourHand', player.hand);
-
-            if (room.currentTrick.length < 4) {
-                room.currentTurn = (room.currentTurn + 1) % 4;
-                player.isProcessingTurn = false;
-                io.to(room.id).emit('gameState', room.getPublicState());
-            } else {
-                io.to(room.id).emit('gameState', room.getPublicState());
-                player.isProcessingTurn = false;
-
-                room.scheduleTimer(() => {
-                    if (rooms[room.id] !== room || room.status !== 'playing' || !room.isFull()) {
-                        return;
-                    }
-                    if (room.currentTrick.length !== 4) return;
-
-                    const leadSuit = room.currentTrick[0].card.suit;
-                    const winnerId = getTrickWinner(room.currentTrick, leadSuit);
-                    const winner = room.players[winnerId];
-                    if (!winner) return;
-
-                    let points = 0;
-                    let hasQS = false;
-                    room.currentTrick.forEach(play => {
-                        points += getCardPoints(play.card);
-                        if (play.card.suit === 'S' && play.card.rank === 'Q') hasQS = true;
-                        winner.takenCards.push(play.card);
-                    });
-                    winner.roundScore += points;
-                    room.tricksPlayed += 1;
-
-                    if (hasQS) {
-                        io.to(room.id).emit('effect', { type: 'queenSpades' });
-                    }
-
-                    room.currentTrick = [];
-                    room.currentTurn = winnerId;
-
-                    if (room.tricksPlayed >= 13) {
-                        endRound(room);
-                    } else {
-                        io.to(room.id).emit('gameState', room.getPublicState());
-                    }
-                }, config.trickDelayMs);
-            }
+            applyPlayCard(room, player, card, socket);
         } catch (error) {
             logError('handlePlayCard', error, { playerId: player?.id, card });
             if (player) player.isProcessingTurn = false;
             socket.emit('error', 'Failed to play card');
         }
+    }
+
+    function applyPassCards(room, player, cards, socket) {
+        if (room.status !== 'playing' || room.gamePhase !== 'passing') {
+            if (socket) socket.emit('error', 'Not in passing phase');
+            return;
+        }
+        if (player.passedCards) {
+            if (socket) socket.emit('error', 'You have already passed cards');
+            return;
+        }
+
+        const validation = validatePassCards(player.hand, cards);
+        if (!validation.ok) {
+            if (socket) socket.emit('error', validation.error);
+            return;
+        }
+
+        player.passedCards = validation.cards;
+        if (socket) socket.emit('passAccepted');
+
+        const allPassed = room.players.every(p => p && p.passedCards && p.passedCards.length === 3);
+        if (!allPassed) {
+            io.to(room.id).emit('gameState', room.getPublicState());
+            return;
+        }
+
+        // Exchange passed cards simultaneously
+        const incomingCards = [[], [], [], []];
+        room.players.forEach((p, seatIndex) => {
+            const targetIndex = getPassTargetIndex(seatIndex, room.passDirection);
+            incomingCards[targetIndex].push(...p.passedCards);
+
+            p.passedCards.forEach(passed => {
+                p.hand = p.hand.filter(h => !(h.suit === passed.suit && h.rank === passed.rank));
+            });
+        });
+
+        room.players.forEach((p, seatIndex) => {
+            p.hand.push(...incomingCards[seatIndex]);
+            sortHand(p.hand);
+            p.passedCards = null;
+            if (!p.isBot && p.socketId) {
+                io.to(p.socketId).emit('yourHand', p.hand);
+            }
+        });
+
+        room.gamePhase = 'playing';
+        findTwoOfClubs(room);
+        io.to(room.id).emit('gameState', room.getPublicState());
+        scheduleBotTurnIfNeeded(room);
     }
 
     function handlePassCards(socket, cards) {
@@ -285,61 +455,50 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             if (!room || !player) {
                 return socket.emit('error', 'Player not in a room');
             }
-            if (room.status !== 'playing' || room.gamePhase !== 'passing') {
-                return socket.emit('error', 'Not in passing phase');
-            }
-            if (player.passedCards) {
-                return socket.emit('error', 'You have already passed cards');
-            }
-
-            const validation = validatePassCards(player.hand, cards);
-            if (!validation.ok) {
-                return socket.emit('error', validation.error);
-            }
-
-            player.passedCards = validation.cards;
-            socket.emit('passAccepted');
-
-            const allPassed = room.players.every(p => p && p.passedCards && p.passedCards.length === 3);
-            if (!allPassed) {
-                io.to(room.id).emit('gameState', room.getPublicState());
-                return;
-            }
-
-            // Exchange passed cards simultaneously
-            const incomingCards = [[], [], [], []];
-            room.players.forEach((p, seatIndex) => {
-                const targetIndex = getPassTargetIndex(seatIndex, room.passDirection);
-                incomingCards[targetIndex].push(...p.passedCards);
-
-                p.passedCards.forEach(passed => {
-                    p.hand = p.hand.filter(h => !(h.suit === passed.suit && h.rank === passed.rank));
-                });
-            });
-
-            room.players.forEach((p, seatIndex) => {
-                p.hand.push(...incomingCards[seatIndex]);
-                sortHand(p.hand);
-                p.passedCards = null;
-                io.to(p.socketId).emit('yourHand', p.hand);
-            });
-
-            room.gamePhase = 'playing';
-            findTwoOfClubs(room);
-            io.to(room.id).emit('gameState', room.getPublicState());
+            applyPassCards(room, player, cards, socket);
         } catch (error) {
             logError('handlePassCards', error, { playerId: player?.id });
             socket.emit('error', 'Failed to pass cards');
         }
     }
 
+    async function applyMoonChoice(room, player, choice, socket) {
+        if (choice !== 'subtract' && choice !== 'add') {
+            if (socket) socket.emit('error', 'Invalid moon choice');
+            return;
+        }
+        if (room.gamePhase !== 'moon_decision') {
+            if (socket) socket.emit('error', 'Not in moon decision phase');
+            return;
+        }
+        if (room.moonShooterId !== player.id || player.roundScore !== 26) {
+            if (socket) socket.emit('error', 'You did not shoot the moon');
+            return;
+        }
+
+        room.gamePhase = 'resolving_moon';
+        room.moonShooterId = null;
+
+        if (choice === 'subtract') {
+            player.roundScore = -26;
+        } else {
+            player.roundScore = 0;
+            room.players.forEach(p => {
+                if (p && p.id !== player.id) {
+                    p.roundScore = 26;
+                }
+            });
+        }
+
+        if (!player.isBot && !player.isGuest) {
+            await updateShootMoonStat(player.username);
+        }
+        await finalizeRound(room);
+    }
+
     async function handleMoonChoice(socket, choice) {
         let player = null;
         try {
-            if (choice !== 'subtract' && choice !== 'add') {
-                return socket.emit('error', 'Invalid moon choice');
-            }
-
             const found = findRoomAndPlayerBySocket(socket.id);
             const room = found.room;
             player = found.player;
@@ -347,30 +506,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             if (!room || !player) {
                 return socket.emit('error', 'Player not in a room');
             }
-            if (room.gamePhase !== 'moon_decision') {
-                return socket.emit('error', 'Not in moon decision phase');
-            }
-            if (room.moonShooterId !== player.id || player.roundScore !== 26) {
-                return socket.emit('error', 'You did not shoot the moon');
-            }
-
-            // Guard against duplicate clicks immediately before awaiting anything
-            room.gamePhase = 'resolving_moon';
-            room.moonShooterId = null;
-
-            if (choice === 'subtract') {
-                player.roundScore = -26;
-            } else {
-                player.roundScore = 0;
-                room.players.forEach(p => {
-                    if (p && p.id !== player.id) {
-                        p.roundScore = 26;
-                    }
-                });
-            }
-
-            await updateShootMoonStat(player.username);
-            await finalizeRound(room);
+            await applyMoonChoice(room, player, choice, socket);
         } catch (error) {
             logError('handleMoonChoice', error, { playerId: player?.id, choice });
             socket.emit('error', 'Failed to process moon choice');
@@ -387,7 +523,11 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             room.moonShooterId = shooter.id;
             io.to(room.id).emit('gameState', room.getPublicState());
             io.to(room.id).emit('effect', { type: 'shootMoon' });
-            io.to(shooter.socketId).emit('shootTheMoonOption');
+            if (shooter.isBot) {
+                scheduleBotMoonDecision(room, shooter);
+            } else if (shooter.socketId) {
+                io.to(shooter.socketId).emit('shootTheMoonOption');
+            }
             return;
         }
 
@@ -408,7 +548,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
 
     async function persistMatchResults(rankedResults) {
         for (const entry of rankedResults) {
-            if (!entry.username) continue;
+            if (!entry.username || entry.player?.isBot || entry.player?.isGuest) continue;
             try {
                 await db.run(
                     'UPDATE users SET games_played = games_played + 1, wins = wins + ?, busts = busts + ? WHERE username = ?',
@@ -433,17 +573,28 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             if (p.score >= config.targetScore) gameOver = true;
         });
 
+        // Record round history snapshot
+        room.roundHistory.push({
+            round: room.roundNumber + 1,
+            scores: room.players.map(p => ({
+                name: p.name,
+                username: p.username,
+                roundScore: p.roundScore,
+                totalScore: p.score
+            }))
+        });
+
         if (gameOver) {
             room.gamePhase = 'finished';
 
-            // Snapshot final rankings and scores BEFORE resetting player state
             const rankedResults = rankPlayers(room.players, config.targetScore);
             const publicResults = rankedResults.map(entry => ({
                 name: entry.name,
                 username: entry.username,
                 score: entry.score,
                 rank: entry.rank,
-                isWinner: entry.isWinner
+                isWinner: entry.isWinner,
+                isBot: Boolean(entry.player?.isBot)
             }));
 
             await persistMatchResults(rankedResults);
@@ -451,25 +602,24 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             io.to(room.id).emit('gameState', room.getPublicState());
             io.to(room.id).emit('gameOver', publicResults);
 
-            // Refresh stats for all connected players in the room
             for (const p of room.players) {
-                if (p && p.connected) {
-                    sendUserStats(p.socketId, p.username);
+                if (p && !p.isBot && !p.isGuest && p.connected && p.socketId) {
+                    sendUserStats(p.socketId, p.username, false);
                 }
             }
 
-            // Prepare next match with shuffled seats
             room.shuffleSeatsForNextGame();
             room.status = 'waiting';
             room.gamePhase = 'waiting';
             room.currentTrick = [];
+            room.lastTrick = null;
             room.currentTurn = -1;
             room.tricksPlayed = 0;
+            room.roundHistory = [];
 
             io.to(room.id).emit('roomState', room.getRoomState());
             broadcastLobbyRooms();
 
-            // Auto-start new game if all 4 players stay
             room.scheduleTimer(() => {
                 if (rooms[room.id] === room && room.isFull() && room.status === 'waiting') {
                     scheduleAutoStart(room);
@@ -516,16 +666,15 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         broadcastLobbyRooms();
     }
 
-    // Connection handler
     io.on('connection', (socket) => {
         const username = socket.user.username;
+        const isGuest = Boolean(socket.user.isGuest);
         console.log('User connected:', username);
 
         socket.join('lobby');
         sendRoomList(socket);
-        sendUserStats(socket, username);
+        sendUserStats(socket, username, isGuest);
 
-        // Notify user if they have an active playing game to rejoin
         const activeRoom = findRoomByUsername(username);
         if (activeRoom && activeRoom.status === 'playing') {
             socket.emit('activeRoom', { roomId: activeRoom.id, roomName: activeRoom.name });
@@ -567,7 +716,6 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     return socket.emit('error', 'Room not found');
                 }
 
-                // Prevent being seated in two rooms simultaneously
                 const otherRoom = findRoomByUsername(username);
                 if (otherRoom && otherRoom.id !== room.id) {
                     if (otherRoom.status === 'playing') {
@@ -588,22 +736,21 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 if (!player) {
                     if (room.status === 'waiting') {
                         player = room.seatPlayerRandomly(socket.id, username, null);
+                        if (player) player.isGuest = isGuest;
                     }
                 } else {
-                    // Reconnecting to existing seat
                     player.socketId = socket.id;
                     player.connected = true;
                     room.clearAbandonedTimer();
                 }
 
                 if (player) {
-                    loadAvatarIntoSeat(room, username);
+                    loadAvatarIntoSeat(room, username, isGuest);
                 }
 
                 io.to(roomId).emit('roomState', room.getRoomState());
                 broadcastLobbyRooms();
 
-                // Restore full live game state for reconnecting players or spectators
                 if (room.status === 'playing') {
                     socket.emit('gameState', room.getPublicState());
                     if (player) {
@@ -618,6 +765,86 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             } catch (error) {
                 logError('joinRoom', error, { username, roomId });
                 socket.emit('error', 'Failed to join room');
+            }
+        });
+
+        socket.on('addBot', (roomId) => {
+            try {
+                const room = rooms[roomId];
+                if (!room) return socket.emit('error', 'Room not found');
+                if (room.hostId !== username) return socket.emit('error', 'Only host can manage AI bots');
+                if (room.status !== 'waiting') return socket.emit('error', 'Cannot add bots during a game');
+                if (room.isFull()) return socket.emit('error', 'Room is already full');
+
+                room.addBot();
+                io.to(roomId).emit('roomState', room.getRoomState());
+                broadcastLobbyRooms();
+
+                if (room.isFull()) {
+                    scheduleAutoStart(room);
+                }
+            } catch (error) {
+                logError('addBot', error, { username, roomId });
+                socket.emit('error', 'Failed to add AI bot');
+            }
+        });
+
+        socket.on('fillBots', (roomId) => {
+            try {
+                const room = rooms[roomId];
+                if (!room) return socket.emit('error', 'Room not found');
+                if (room.hostId !== username) return socket.emit('error', 'Only host can manage AI bots');
+                if (room.status !== 'waiting') return socket.emit('error', 'Cannot add bots during a game');
+                if (room.isFull()) return socket.emit('error', 'Room is already full');
+
+                while (!room.isFull()) {
+                    room.addBot();
+                }
+                io.to(roomId).emit('roomState', room.getRoomState());
+                broadcastLobbyRooms();
+                scheduleAutoStart(room);
+            } catch (error) {
+                logError('fillBots', error, { username, roomId });
+                socket.emit('error', 'Failed to fill AI bots');
+            }
+        });
+
+        socket.on('removeBot', (roomId) => {
+            try {
+                const room = rooms[roomId];
+                if (!room) return socket.emit('error', 'Room not found');
+                if (room.hostId !== username) return socket.emit('error', 'Only host can manage AI bots');
+                if (room.status !== 'waiting') return socket.emit('error', 'Cannot remove bots during a game');
+
+                const removed = room.removeBot();
+                if (!removed) return socket.emit('error', 'No AI bots in this room');
+
+                room.clearTimers();
+                io.to(roomId).emit('roomState', room.getRoomState());
+                broadcastLobbyRooms();
+            } catch (error) {
+                logError('removeBot', error, { username, roomId });
+                socket.emit('error', 'Failed to remove AI bot');
+            }
+        });
+
+        socket.on('sendEmote', (emote) => {
+            try {
+                if (typeof emote !== 'string' || !ALLOWED_EMOTES.has(emote)) return;
+                const now = Date.now();
+                if (socket.lastEmoteAt && now - socket.lastEmoteAt < 2000) return;
+                socket.lastEmoteAt = now;
+
+                const { room, player } = findRoomAndPlayerBySocket(socket.id);
+                if (!room || !player) return;
+
+                io.to(room.id).emit('playerEmote', {
+                    playerId: player.id,
+                    username: player.username,
+                    emote
+                });
+            } catch (error) {
+                logError('sendEmote', error, { username });
             }
         });
 
@@ -641,6 +868,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 room.clearTimers();
                 room.status = 'playing';
                 room.roundNumber = 0;
+                room.roundHistory = [];
                 startRound(room);
             } catch (error) {
                 logError('startGame', error, { username, roomId });
@@ -656,7 +884,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             for (const roomId of Object.keys(rooms)) {
                 const room = rooms[roomId];
                 const player = room.findPlayerByUsername(username);
-                if (!player || player.socketId !== socket.id) continue;
+                if (!player || player.isBot || player.socketId !== socket.id) continue;
 
                 if (room.status === 'waiting') {
                     room.removePlayerByUsername(username);
@@ -670,7 +898,6 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     player.connected = false;
                     io.to(roomId).emit('roomState', room.getRoomState());
 
-                    // Clean up abandoned playing rooms if everyone disconnects
                     if (room.connectedCount() === 0) {
                         room.scheduleAbandonedCleanup(() => {
                             if (rooms[roomId] === room && room.connectedCount() === 0) {
@@ -698,4 +925,4 @@ function registerSocketHandlers({ io, db, rooms, config }) {
     return { notifyAvatarUpdated };
 }
 
-module.exports = { registerSocketHandlers };
+module.exports = { registerSocketHandlers, ALLOWED_EMOTES };

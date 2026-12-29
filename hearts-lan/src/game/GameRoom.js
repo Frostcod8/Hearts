@@ -1,3 +1,16 @@
+const { createRoundMemory } = require('./ai');
+
+const BOT_PROFILES = [
+    { name: 'AI Alpha', emoji: '🤖', bg: '#e3f2fd' },
+    { name: 'AI Nova', emoji: '🦊', bg: '#fff3e0' },
+    { name: 'AI Sage', emoji: '🦉', bg: '#f3e5f5' }
+];
+
+function createBotAvatar(emoji, bg) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="${bg}"/><text x="50" y="62" font-size="52" text-anchor="middle">${emoji}</text></svg>`;
+    return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+}
+
 class GameRoom {
     constructor(id, name, hostId) {
         this.id = id;
@@ -9,6 +22,7 @@ class GameRoom {
         // Game State
         this.deck = [];
         this.currentTrick = [];
+        this.lastTrick = null;
         this.trickStarter = -1;
         this.currentTurn = -1;
         this.gamePhase = 'waiting'; // waiting, passing, playing, moon_decision, resolving_moon, waiting_next_round, finished
@@ -17,6 +31,8 @@ class GameRoom {
         this.roundNumber = 0;
         this.tricksPlayed = 0;
         this.moonShooterId = null;
+        this.roundMemory = createRoundMemory();
+        this.roundHistory = [];
 
         // Tracked timers so resets and cleanups never leave orphaned callbacks
         this.timers = new Set();
@@ -59,8 +75,16 @@ class GameRoom {
         return this.players.filter(p => p !== null).length;
     }
 
+    humanCount() {
+        return this.players.filter(p => p !== null && !p.isBot).length;
+    }
+
+    botCount() {
+        return this.players.filter(p => p !== null && p.isBot).length;
+    }
+
     connectedCount() {
-        return this.players.filter(p => p !== null && p.connected).length;
+        return this.players.filter(p => p !== null && !p.isBot && p.connected).length;
     }
 
     isFull() {
@@ -68,7 +92,7 @@ class GameRoom {
     }
 
     isEmpty() {
-        return this.players.every(p => p === null);
+        return this.humanCount() === 0;
     }
 
     findSeatIndexByUsername(username) {
@@ -80,7 +104,7 @@ class GameRoom {
     }
 
     findPlayerBySocketId(socketId) {
-        return this.players.find(p => p && p.socketId === socketId) || null;
+        return this.players.find(p => p && !p.isBot && p.socketId === socketId) || null;
     }
 
     seatPlayerRandomly(socketId, username, avatar = null) {
@@ -97,6 +121,7 @@ class GameRoom {
             username,
             name: username,
             avatar,
+            isBot: false,
             hand: [],
             score: 0,
             roundScore: 0,
@@ -110,14 +135,68 @@ class GameRoom {
         return player;
     }
 
+    addBot() {
+        const emptyIndices = [];
+        this.players.forEach((p, i) => {
+            if (p === null) emptyIndices.push(i);
+        });
+        if (emptyIndices.length === 0) return null;
+
+        const usedNames = new Set(this.players.filter(p => p && p.isBot).map(p => p.name));
+        const profile = BOT_PROFILES.find(bp => !usedNames.has(bp.name)) || {
+            name: `AI Bot ${this.botCount() + 1}`,
+            emoji: '🤖',
+            bg: '#e8f5e9'
+        };
+
+        const targetSeat = emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
+        const botId = `bot_${profile.name.toLowerCase().replace(/\s+/g, '_')}_${targetSeat}`;
+        const bot = {
+            id: targetSeat,
+            socketId: null,
+            username: botId,
+            name: profile.name,
+            avatar: createBotAvatar(profile.emoji, profile.bg),
+            isBot: true,
+            hand: [],
+            score: 0,
+            roundScore: 0,
+            takenCards: [],
+            passedCards: null,
+            isProcessingTurn: false,
+            connected: true,
+            shotMoonInMatch: false
+        };
+        this.players[targetSeat] = bot;
+        return bot;
+    }
+
+    removeBot(botUsername = null) {
+        let index = -1;
+        if (botUsername) {
+            index = this.players.findIndex(p => p && p.isBot && p.username === botUsername);
+        } else {
+            for (let i = this.players.length - 1; i >= 0; i--) {
+                if (this.players[i] && this.players[i].isBot) {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        if (index === -1) return null;
+        const removed = this.players[index];
+        this.players[index] = null;
+        return removed;
+    }
+
     removePlayerByUsername(username) {
         const seatIndex = this.findSeatIndexByUsername(username);
         if (seatIndex === -1) return -1;
 
         this.players[seatIndex] = null;
         if (this.hostId === username) {
-            const nextHost = this.players.find(p => p !== null);
-            this.hostId = nextHost ? nextHost.username : null;
+            const nextHumanHost = this.players.find(p => p !== null && !p.isBot);
+            this.hostId = nextHumanHost ? nextHumanHost.username : null;
         }
         return seatIndex;
     }
@@ -127,6 +206,7 @@ class GameRoom {
         this.status = 'waiting';
         this.deck = [];
         this.currentTrick = [];
+        this.lastTrick = null;
         this.trickStarter = -1;
         this.currentTurn = -1;
         this.gamePhase = 'waiting';
@@ -135,6 +215,8 @@ class GameRoom {
         this.roundNumber = 0;
         this.tricksPlayed = 0;
         this.moonShooterId = null;
+        this.roundMemory = createRoundMemory();
+        this.roundHistory = [];
 
         this.players.forEach(p => {
             if (!p) return;
@@ -178,6 +260,7 @@ class GameRoom {
             name: this.name,
             host: this.hostId,
             playerCount: this.seatCount(),
+            botCount: this.botCount(),
             status: this.status
         };
     }
@@ -193,9 +276,11 @@ class GameRoom {
                     score: p.score,
                     avatar: p.avatar,
                     username: p.username,
-                    connected: p.connected
+                    connected: p.connected,
+                    isBot: Boolean(p.isBot)
                 }
                 : null)),
+            botCount: this.botCount(),
             status: this.status
         };
     }
@@ -212,16 +297,19 @@ class GameRoom {
                     roundScore: p.roundScore,
                     hasPassed: Boolean(p.passedCards),
                     cardCount: p.hand.length,
-                    connected: p.connected
+                    connected: p.connected,
+                    isBot: Boolean(p.isBot)
                 }
                 : null)),
             currentTrick: this.currentTrick,
+            lastTrick: this.lastTrick,
             currentTurn: this.currentTurn,
             gamePhase: this.gamePhase,
             passDirection: this.passDirection,
             heartsBroken: this.heartsBroken,
             roundNumber: this.roundNumber,
-            tricksPlayed: this.tricksPlayed
+            tricksPlayed: this.tricksPlayed,
+            roundHistory: this.roundHistory
         };
     }
 }

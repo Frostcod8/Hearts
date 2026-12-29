@@ -8,8 +8,8 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/rules.test.js && node test-game.js",
-    "test:unit": "node --test test/rules.test.js",
+    "test": "node --test test/*.test.js && node test-game.js",
+    "test:unit": "node --test test/*.test.js",
     "test:integration": "node test-game.js"
   },
   "keywords": [
