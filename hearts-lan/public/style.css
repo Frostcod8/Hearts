@@ -16,17 +16,66 @@ body {
     user-select: none;
 }
 
+.hidden {
+    display: none !important;
+}
+
+/* Shared Modal Overlay */
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.78);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 2000;
+}
+
+.modal-content {
+    background: white;
+    padding: 2rem;
+    border-radius: 10px;
+    color: #333;
+    text-align: center;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+    min-width: 320px;
+    max-width: 90%;
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+.modal-content.large {
+    width: 600px;
+    text-align: left;
+}
+
+.modal-content button {
+    margin: 10px 5px 0 0;
+    padding: 10px 20px;
+    background: #2e7d32;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+.modal-content button:hover {
+    background: #1b5e20;
+}
+
 /* Moon Animation */
 #moon-animation {
-    position: absolute;
-    top: 0; left: 0; width: 100%; height: 100%;
-    background: rgba(0,0,0,0.8);
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.8);
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     z-index: 3000;
     overflow: hidden;
+    pointer-events: none;
 }
 
 .moon {
@@ -40,8 +89,8 @@ body {
 
 .stars {
     position: absolute;
-    top: 0; left: 0; width: 100%; height: 100%;
-    background-image: radial-gradient(white, rgba(255,255,255,.2) 2px, transparent 3px);
+    inset: 0;
+    background-image: radial-gradient(white, rgba(255, 255, 255, 0.2) 2px, transparent 3px);
     background-size: 550px 550px;
     background-position: 0 0, 40px 60px, 130px 270px, 70px 100px;
 }
@@ -79,6 +128,7 @@ body {
     padding: 10px 20px;
     cursor: pointer;
     margin: 0 5px;
+    border-radius: 5px;
 }
 
 .auth-tabs button.active {
@@ -99,9 +149,9 @@ body {
 
 /* Login Screen */
 #login-screen {
-    position: absolute;
-    top: 0; left: 0; width: 100%; height: 100%;
-    background: rgba(0,0,0,0.8);
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.8);
     display: flex;
     justify-content: center;
     align-items: center;
@@ -114,7 +164,8 @@ body {
     border-radius: 10px;
     color: #333;
     text-align: center;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+    min-width: 280px;
 }
 
 .login-box input {
@@ -124,7 +175,8 @@ body {
     border-radius: 5px;
     margin-bottom: 10px;
     display: block;
-    width: 200px;
+    width: 100%;
+    box-sizing: border-box;
 }
 
 .login-box button {
@@ -137,14 +189,18 @@ body {
     font-size: 16px;
 }
 
-.hidden {
-    display: none !important;
+#status-msg {
+    min-height: 1.2em;
+    color: #c62828;
+    margin-top: 12px;
+    margin-bottom: 0;
+    font-size: 14px;
 }
 
 /* Lobby Screen */
 #lobby-screen {
-    position: absolute;
-    top: 0; left: 0; width: 100%; height: 100%;
+    position: fixed;
+    inset: 0;
     background: white;
     color: #333;
     display: flex;
@@ -161,9 +217,19 @@ body {
     align-items: center;
 }
 
+.lobby-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.lobby-user-label {
+    font-weight: bold;
+    opacity: 0.9;
+}
+
 .lobby-controls button {
-    margin-left: 10px;
-    padding: 5px 15px;
+    padding: 6px 15px;
     border: none;
     border-radius: 4px;
     cursor: pointer;
@@ -177,14 +243,16 @@ body {
     padding: 20px;
     display: flex;
     justify-content: center;
+    align-items: flex-start;
 }
 
 .room-list-container {
     width: 600px;
+    max-width: 100%;
     border: 1px solid #ddd;
     border-radius: 8px;
     padding: 20px;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
 }
 
 #room-list {
@@ -203,6 +271,12 @@ body {
     justify-content: space-between;
     align-items: center;
     border-left: 5px solid #2e7d32;
+}
+
+#room-list li.empty-state {
+    border-left-color: #ccc;
+    color: #777;
+    justify-content: center;
 }
 
 #room-list li button {
@@ -236,17 +310,11 @@ body {
     cursor: pointer;
 }
 
-/* Profile Modal */
-.modal-content.large {
-    width: 600px;
-    max-width: 90%;
-    text-align: left;
-}
-
+/* Profile Modal Content */
 #profile-stats {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 15px;
+    gap: 12px;
     margin-bottom: 20px;
     background: #f5f5f5;
     padding: 15px;
@@ -258,13 +326,43 @@ body {
     padding: 0;
     max-height: 200px;
     overflow-y: auto;
+    border: 1px solid #eee;
+    border-radius: 5px;
+    margin-bottom: 10px;
 }
 
 #match-history-list li {
-    padding: 10px;
+    padding: 10px 12px;
     border-bottom: 1px solid #eee;
     display: flex;
     justify-content: space-between;
+    align-items: center;
+    font-size: 14px;
+}
+
+#match-history-list li:last-child {
+    border-bottom: none;
+}
+
+#score-list {
+    list-style: none;
+    padding: 0;
+    margin: 15px 0;
+    text-align: left;
+}
+
+#score-list li {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid #eee;
+    font-size: 16px;
+}
+
+#score-list li.winner-row {
+    background: #e8f5e9;
+    font-weight: bold;
+    border-radius: 4px;
 }
 
 /* Game Layout */
@@ -275,27 +373,48 @@ body {
     flex-direction: column;
 }
 
-/* Seat Selection */
-#seat-selection-overlay {
-    display: none !important;
+.info-bar {
+    padding: 10px 16px;
+    background: rgba(0, 0, 0, 0.25);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.info-bar-left,
+.info-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.info-bar button {
+    padding: 6px 14px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    background: rgba(255, 255, 255, 0.9);
+    color: #1b5e20;
+    font-weight: bold;
 }
 
 #start-game-btn {
     background: #ff9800;
     color: white;
-    border: none;
-    padding: 5px 15px;
-    border-radius: 4px;
-    cursor: pointer;
-    margin-left: 10px;
+}
+
+#hearts-broken-badge {
+    background: rgba(211, 47, 47, 0.85);
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-size: 13px;
     font-weight: bold;
 }
 
-.info-bar {
-    padding: 10px;
-    background: rgba(0,0,0,0.2);
-    display: flex;
-    justify-content: space-between;
+#pass-direction {
+    font-weight: bold;
+    font-size: 14px;
 }
 
 .table {
@@ -316,61 +435,34 @@ body {
     z-index: 0;
 }
 
-/* Rotation Classes for Arrow */
 #pass-arrow.rotate-left { transform: rotate(180deg); }
 #pass-arrow.rotate-right { transform: rotate(0deg); }
-#pass-arrow.rotate-across { transform: rotate(-90deg); } /* Pointing Up */
+#pass-arrow.rotate-across { transform: rotate(-90deg); }
 #pass-arrow.rotate-hold { display: none; }
 
-/* Total Scoreboard */
-#total-scoreboard {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    background: rgba(0, 0, 0, 0.5);
-    padding: 10px;
-    border-radius: 5px;
-    width: 150px;
-}
-
-#total-scoreboard h3 {
-    margin: 0 0 5px 0;
-    font-size: 14px;
-    text-align: center;
-    border-bottom: 1px solid rgba(255,255,255,0.3);
-}
-
-#total-score-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    font-size: 12px;
-}
-
-#total-score-list li {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 3px;
-}
-
-/* Round Scoreboard */
+/* Scoreboards */
+#total-scoreboard,
 #round-scoreboard {
     position: absolute;
     top: 10px;
-    right: 10px;
     background: rgba(0, 0, 0, 0.5);
     padding: 10px;
     border-radius: 5px;
-    width: 150px;
+    width: 160px;
 }
 
+#total-scoreboard { left: 10px; }
+#round-scoreboard { right: 10px; }
+
+#total-scoreboard h3,
 #round-scoreboard h3 {
     margin: 0 0 5px 0;
     font-size: 14px;
     text-align: center;
-    border-bottom: 1px solid rgba(255,255,255,0.3);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.3);
 }
 
+#total-score-list,
 #round-score-list {
     list-style: none;
     padding: 0;
@@ -378,45 +470,11 @@ body {
     font-size: 12px;
 }
 
+#total-score-list li,
 #round-score-list li {
     display: flex;
     justify-content: space-between;
     margin-bottom: 3px;
-}
-
-/* Modal for Moon Choice */
-#moon-choice-modal {
-    position: absolute;
-    top: 0; left: 0; width: 100%; height: 100%;
-    background: rgba(0,0,0,0.8);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    z-index: 2000;
-}
-
-.modal-content {
-    background: white;
-    padding: 2rem;
-    border-radius: 10px;
-    color: #333;
-    text-align: center;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
-}
-
-.modal-content button {
-    margin: 10px;
-    padding: 10px 20px;
-    background: #2e7d32;
-    color: white;
-    border: none;
-    border-radius: 5px;
-    cursor: pointer;
-    font-size: 16px;
-}
-
-.modal-content button:hover {
-    background: #1b5e20;
 }
 
 /* Avatar Section in Profile */
@@ -461,6 +519,8 @@ body {
     justify-content: center;
     align-items: center;
     transition: all 0.2s;
+    padding: 0;
+    margin: 0;
 }
 
 .avatar-option:hover {
@@ -488,10 +548,10 @@ body {
     border-radius: 50%;
     object-fit: cover;
     border: 3px solid #fff;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
     margin-bottom: 5px;
     background: #ddd;
-    transition: border-color 0.3s;
+    transition: border-color 0.3s, opacity 0.3s;
 }
 
 .active-turn .avatar-img {
@@ -499,57 +559,78 @@ body {
     box-shadow: 0 0 15px #ffeb3b;
 }
 
+.disconnected .avatar-img {
+    opacity: 0.45;
+    border-color: #ef5350;
+}
+
 .avatar-name {
     font-weight: bold;
-    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.card-back-container {
+    margin-top: 6px;
+}
+
+.card-back-badge {
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 10px;
+    padding: 2px 8px;
+    font-size: 12px;
+    font-weight: bold;
 }
 
 /* Effects Overlay */
 #effect-overlay {
-    position: absolute;
-    top: 0; left: 0; width: 100%; height: 100%;
+    position: fixed;
+    inset: 0;
     pointer-events: none;
     z-index: 2500;
     display: flex;
     justify-content: center;
     align-items: center;
+    background-color: rgba(0, 0, 0, 0.15);
     overflow: hidden;
 }
 
-#qs-effect, #heart-break-effect {
+#qs-effect,
+#heart-break-effect {
     text-align: center;
-    animation: effectPop 2s ease-out forwards;
+    animation: effectPop 2.4s ease-out forwards;
 }
 
 .qs-card {
-    font-size: 150px;
+    font-size: 120px;
     color: #000;
     background: white;
-    padding: 10px 20px;
+    padding: 14px 28px;
     border-radius: 10px;
-    box-shadow: 0 0 30px rgba(0,0,0,0.5);
+    box-shadow: 0 0 30px rgba(0, 0, 0, 0.5);
     display: inline-block;
     border: 2px solid #333;
 }
 
 .broken-heart {
-    font-size: 150px;
+    font-size: 130px;
     animation: heartShake 0.5s infinite;
 }
 
-.qs-text, .heart-text {
+.qs-text,
+.heart-text {
     font-size: 40px;
     font-weight: bold;
     color: white;
     text-shadow: 0 0 10px red;
-    margin-top: 20px;
+    margin-top: 16px;
 }
 
 @keyframes effectPop {
     0% { transform: scale(0); opacity: 0; }
-    20% { transform: scale(1.2); opacity: 1; }
+    20% { transform: scale(1.15); opacity: 1; }
     80% { transform: scale(1); opacity: 1; }
-    100% { transform: scale(2); opacity: 0; }
+    100% { transform: scale(1.4); opacity: 0; }
 }
 
 @keyframes heartShake {
@@ -567,7 +648,6 @@ body {
     align-items: center;
 }
 
-
 .top { top: 20px; }
 .bottom { bottom: 20px; width: 100%; }
 .left { left: 20px; top: 50%; transform: translateY(-50%); }
@@ -579,7 +659,7 @@ body {
     height: var(--card-height);
     background: white;
     border-radius: 8px;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -597,11 +677,12 @@ body {
 
 .card .corner-top { align-self: flex-start; line-height: 1; }
 .card .corner-bottom { align-self: flex-end; transform: rotate(180deg); line-height: 1; }
-.card .center-suit { 
-    position: absolute; 
-    top: 50%; left: 50%; 
-    transform: translate(-50%, -50%); 
-    font-size: 40px; 
+.card .center-suit {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 40px;
 }
 
 .card:hover {
@@ -619,15 +700,21 @@ body {
 .my-hand {
     display: flex;
     justify-content: center;
-    gap: -30px; /* Overlap cards */
 }
 
 .my-hand .card {
-    margin-right: -40px; /* Stronger overlap */
+    margin-right: -40px;
 }
 
 .my-hand .card:last-child {
     margin-right: 0;
+}
+
+.controls {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 8px;
 }
 
 /* Trick Area */
@@ -641,30 +728,31 @@ body {
     position: absolute;
     transition: all 0.5s ease-out;
 }
-/* Positions for cards in trick relative to center */
+
 .trick-card[data-pos="bottom"] { top: 100px; left: 110px; }
-.trick-card[data-pos="top"] { top: 0px; left: 110px; }
+.trick-card[data-pos="top"] { top: 0; left: 110px; }
 .trick-card[data-pos="left"] { top: 50px; left: 40px; }
 .trick-card[data-pos="right"] { top: 50px; left: 180px; }
 
-
 /* Notification */
 #notification-area {
-    position: absolute;
-    top: 50%; left: 50%;
+    position: fixed;
+    top: 50%;
+    left: 50%;
     transform: translate(-50%, -50%);
-    background: rgba(0,0,0,0.7);
-    padding: 20px;
+    background: rgba(0, 0, 0, 0.78);
+    padding: 20px 30px;
     border-radius: 10px;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.5s;
+    transition: opacity 0.35s;
     text-align: center;
     font-size: 24px;
+    z-index: 1800;
 }
 
 #pass-btn {
-    margin-top: 15px;
+    margin-top: 10px;
     padding: 10px 20px;
     background: #ff9800;
     color: white;
@@ -673,6 +761,7 @@ body {
     cursor: pointer;
     font-size: 16px;
 }
+
 #pass-btn:disabled {
     background: #ccc;
     cursor: not-allowed;
@@ -690,7 +779,7 @@ body {
     color: white;
     font-size: 16px;
     font-weight: bold;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
     z-index: 9999;
     opacity: 0;
     transform: translateY(20px);
@@ -718,18 +807,7 @@ body {
     background: linear-gradient(135deg, #1976d2, #2196f3);
 }
 
-/* Button Loading State */
 button:disabled {
     opacity: 0.6;
     cursor: not-allowed !important;
-}
-
-button[data-original-text] {
-    position: relative;
-}
-
-/* Prevent text selection during operations */
-.operating {
-    user-select: none;
-    pointer-events: none;
 }

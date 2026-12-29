@@ -1,12 +1,31 @@
-const socket = io();
+const socket = io({ autoConnect: false });
 
-// UI Elements
+const DEFAULT_AVATAR = `data:image/svg+xml;base64,${btoa(
+    unescape(
+        encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#ddd"/><text x="50" y="55" font-size="40" text-anchor="middle" dominant-baseline="middle">👤</text></svg>'
+        )
+    )
+)}`;
+
+const PASS_DIRECTION_LABELS = [
+    'Pass: Left ←',
+    'Pass: Right →',
+    'Pass: Across ↑',
+    'Hold (No Pass)'
+];
+
+// Screens & Modals
 const loginScreen = document.getElementById('login-screen');
 const lobbyScreen = document.getElementById('lobby-screen');
 const gameScreen = document.getElementById('game-screen');
 const profileModal = document.getElementById('profile-modal');
+const scoreboardModal = document.getElementById('scoreboard');
+const scoreListEl = document.getElementById('score-list');
+const closeScoreBtn = document.getElementById('close-score');
 
 // Auth UI
+const authForm = document.getElementById('auth-form');
 const usernameInput = document.getElementById('username');
 const passwordInput = document.getElementById('password');
 const authBtn = document.getElementById('auth-btn');
@@ -16,8 +35,10 @@ const statusMsg = document.getElementById('status-msg');
 
 // Lobby UI
 const roomListEl = document.getElementById('room-list');
+const createRoomForm = document.getElementById('create-room-form');
 const newRoomNameInput = document.getElementById('new-room-name');
 const createRoomBtn = document.getElementById('create-room-btn');
+const lobbyUsernameEl = document.getElementById('lobby-username');
 const showProfileBtn = document.getElementById('show-profile-btn');
 const inGameProfileBtn = document.getElementById('in-game-profile-btn');
 const logoutBtn = document.getElementById('logout-btn');
@@ -25,16 +46,22 @@ const closeProfileBtn = document.getElementById('close-profile-btn');
 const profileStatsEl = document.getElementById('profile-stats');
 const matchHistoryListEl = document.getElementById('match-history-list');
 
+// Avatar UI
+const avatarUpload = document.getElementById('avatar-upload');
+const saveAvatarBtn = document.getElementById('save-avatar-btn');
+const currentAvatarImg = document.getElementById('current-avatar');
+const avatarOptions = document.querySelectorAll('.avatar-option');
+
 // Game UI
 const myHandEl = document.getElementById('my-hand');
 const trickAreaEl = document.getElementById('trick-area');
 const passBtn = document.getElementById('pass-btn');
 const leaveRoomBtn = document.getElementById('leave-room-btn');
 const startGameBtn = document.getElementById('start-game-btn');
-const seatSelectionOverlay = document.getElementById('seat-selection-overlay');
-// Removed seatArrows selection
 const notificationArea = document.getElementById('notification-area');
 const gamePhaseEl = document.getElementById('game-phase');
+const passDirectionEl = document.getElementById('pass-direction');
+const heartsBrokenBadge = document.getElementById('hearts-broken-badge');
 const passArrowEl = document.getElementById('pass-arrow');
 const roundScoreListEl = document.getElementById('round-score-list');
 const totalScoreListEl = document.getElementById('total-score-list');
@@ -42,39 +69,37 @@ const moonChoiceModal = document.getElementById('moon-choice-modal');
 const moonAnimation = document.getElementById('moon-animation');
 const moonSubBtn = document.getElementById('moon-sub');
 const moonAddBtn = document.getElementById('moon-add');
+const effectOverlay = document.getElementById('effect-overlay');
+const qsEffectEl = document.getElementById('qs-effect');
+const heartBreakEffectEl = document.getElementById('heart-break-effect');
 
 // State
-let myId = null;
 let myUsername = null;
+let myStats = null;
 let currentRoomId = null;
-let myPlayerIndex = -1; // 0-3 based on seat
+let myPlayerIndex = -1;
 let selectedCards = [];
+let hasPassedThisRound = false;
 let currentPhase = 'waiting';
 let passDirection = 0;
 let myHandData = [];
-
-// Operation lock to prevent duplicate actions
+let selectedAvatar = null;
+let isLoginMode = true;
 let isOperationInProgress = false;
-const operationCooldowns = new Map(); // Track cooldowns for specific operations
+let effectTimer = null;
+let moonTimer = null;
+let notificationTimer = null;
+let countdownInterval = null;
+const operationCooldowns = new Map();
 
-// Utility Functions
-function debounce(func, wait) {
-    let timeout;
-    return function executedFunction(...args) {
-        const later = () => {
-            clearTimeout(timeout);
-            func(...args);
-        };
-        clearTimeout(timeout);
-        timeout = setTimeout(later, wait);
-    };
-}
-
+// --- Utilities ---
 function setButtonLoading(button, isLoading) {
     if (!button) return;
     if (isLoading) {
+        if (!button.dataset.originalText) {
+            button.dataset.originalText = button.textContent;
+        }
         button.disabled = true;
-        button.dataset.originalText = button.textContent;
         button.textContent = 'Loading...';
     } else {
         button.disabled = false;
@@ -98,24 +123,103 @@ function showToast(message, type = 'error') {
     }, 3000);
 }
 
+function showNotification(text, durationMs = 2000) {
+    if (notificationTimer) clearTimeout(notificationTimer);
+    notificationArea.textContent = text;
+    notificationArea.style.opacity = '1';
+    notificationTimer = setTimeout(() => {
+        notificationArea.style.opacity = '0';
+        notificationTimer = null;
+    }, durationMs);
+}
+
 function checkOperationCooldown(operation, cooldownMs = 500) {
     const now = Date.now();
     const lastTime = operationCooldowns.get(operation);
     if (lastTime && (now - lastTime) < cooldownMs) {
-        return false; // Still in cooldown
+        return false;
     }
     operationCooldowns.set(operation, now);
     return true;
 }
 
-// --- Auth Logic ---
-let isLoginMode = true;
+function getAuthToken() {
+    return localStorage.getItem('hearts_token');
+}
 
+function getUsernameFromToken() {
+    if (myUsername) return myUsername;
+    const token = getAuthToken();
+    if (!token) return null;
+
+    try {
+        const parts = token.split('.');
+        if (parts.length < 2) return null;
+        const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+        const payload = JSON.parse(atob(padded));
+        myUsername = payload.username || null;
+        return myUsername;
+    } catch (e) {
+        return null;
+    }
+}
+
+function getPositionId(seatIndex) {
+    const relativeIndex = myPlayerIndex === -1
+        ? seatIndex
+        : (seatIndex - myPlayerIndex + 4) % 4;
+    if (relativeIndex === 0) return 'player-me';
+    if (relativeIndex === 1) return 'player-left';
+    if (relativeIndex === 2) return 'player-top';
+    return 'player-right';
+}
+
+function resetLocalGameUI() {
+    if (countdownInterval) {
+        clearInterval(countdownInterval);
+        countdownInterval = null;
+    }
+    myPlayerIndex = -1;
+    selectedCards = [];
+    hasPassedThisRound = false;
+    currentPhase = 'waiting';
+    passDirection = 0;
+    myHandData = [];
+
+    myHandEl.innerHTML = '';
+    trickAreaEl.innerHTML = '';
+    roundScoreListEl.innerHTML = '';
+    totalScoreListEl.innerHTML = '';
+    gamePhaseEl.textContent = 'Phase: Waiting';
+    passDirectionEl.textContent = '';
+    heartsBrokenBadge.classList.add('hidden');
+    passArrowEl.className = 'hidden';
+    passBtn.classList.add('hidden');
+    passBtn.disabled = true;
+    startGameBtn.classList.add('hidden');
+    moonChoiceModal.classList.add('hidden');
+    scoreboardModal.classList.add('hidden');
+    document.getElementById('my-score').textContent = 'Score: 0';
+
+    ['player-me', 'player-left', 'player-top', 'player-right'].forEach(posId => {
+        const el = document.getElementById(posId);
+        if (!el) return;
+        el.classList.remove('active-turn', 'disconnected');
+        el.querySelector('.avatar-img').src = DEFAULT_AVATAR;
+        el.querySelector('.avatar-name').textContent = posId === 'player-me' ? 'Me' : 'Empty';
+        const backContainer = el.querySelector('.card-back-container');
+        if (backContainer) backContainer.innerHTML = '';
+    });
+}
+
+// --- Auth Logic ---
 tabLogin.addEventListener('click', () => {
     isLoginMode = true;
     tabLogin.classList.add('active');
     tabRegister.classList.remove('active');
     authBtn.textContent = 'Login';
+    statusMsg.textContent = '';
 });
 
 tabRegister.addEventListener('click', () => {
@@ -123,9 +227,11 @@ tabRegister.addEventListener('click', () => {
     tabRegister.classList.add('active');
     tabLogin.classList.remove('active');
     authBtn.textContent = 'Register';
+    statusMsg.textContent = '';
 });
 
-authBtn.addEventListener('click', async () => {
+authForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
     if (isOperationInProgress) return;
 
     const username = usernameInput.value.trim();
@@ -138,6 +244,7 @@ authBtn.addEventListener('click', async () => {
 
     isOperationInProgress = true;
     setButtonLoading(authBtn, true);
+    statusMsg.textContent = '';
 
     const endpoint = isLoginMode ? '/api/login' : '/api/register';
 
@@ -156,8 +263,8 @@ authBtn.addEventListener('click', async () => {
                 myUsername = data.user.username;
                 connectSocket(data.token);
             } else {
-                statusMsg.textContent = 'Registration successful! Please login.';
                 tabLogin.click();
+                statusMsg.textContent = 'Registration successful! Please login.';
             }
         } else {
             statusMsg.textContent = data.error || 'Error occurred';
@@ -170,43 +277,86 @@ authBtn.addEventListener('click', async () => {
     }
 });
 
-const savedToken = localStorage.getItem('hearts_token');
+function connectSocket(token) {
+    socket.auth = { token };
+    if (socket.connected) {
+        socket.disconnect();
+    }
+    socket.connect();
+}
+
+const savedToken = getAuthToken();
 if (savedToken) {
+    myUsername = getUsernameFromToken();
     statusMsg.textContent = 'Auto-logging in...';
     connectSocket(savedToken);
 }
 
-function connectSocket(token) {
-    socket.auth = { token };
-    socket.connect();
-}
-
 logoutBtn.addEventListener('click', () => {
     localStorage.removeItem('hearts_token');
+    currentRoomId = null;
+    myUsername = null;
+    socket.disconnect();
     location.reload();
 });
 
-// --- Socket Events ---
+// --- Socket Lifecycle ---
 socket.on('connect', () => {
-    myId = socket.id;
-    statusMsg.textContent = 'Connected!';
+    statusMsg.textContent = '';
+    const activeName = getUsernameFromToken();
+    if (lobbyUsernameEl && activeName) {
+        lobbyUsernameEl.textContent = activeName;
+    }
+
     loginScreen.classList.add('hidden');
-    lobbyScreen.classList.remove('hidden');
+    if (currentRoomId) {
+        socket.emit('joinRoom', currentRoomId);
+    } else {
+        lobbyScreen.classList.remove('hidden');
+        gameScreen.classList.add('hidden');
+    }
 });
 
 socket.on('connect_error', (err) => {
-    statusMsg.textContent = err.message;
-    localStorage.removeItem('hearts_token');
-    loginScreen.classList.remove('hidden');
-    lobbyScreen.classList.add('hidden');
+    const message = err?.message || 'Connection failed';
+    if (message.includes('Authentication')) {
+        statusMsg.textContent = message;
+        localStorage.removeItem('hearts_token');
+        currentRoomId = null;
+        myUsername = null;
+        loginScreen.classList.remove('hidden');
+        lobbyScreen.classList.add('hidden');
+        gameScreen.classList.add('hidden');
+    } else {
+        showToast(`Connection error: ${message}`, 'warning');
+    }
 });
 
-// Lobby Events
+socket.on('disconnect', () => {
+    if (getAuthToken()) {
+        showToast('Disconnected from server. Attempting to reconnect...', 'warning');
+    }
+});
+
+socket.io.on('reconnect', () => {
+    showToast('Reconnected to server!', 'success');
+});
+
+socket.on('activeRoom', ({ roomId, roomName }) => {
+    if (!currentRoomId && roomId) {
+        showToast(`Rejoining active game: ${roomName}`, 'info');
+        socket.emit('joinRoom', roomId);
+    }
+});
+
+// --- Lobby Events ---
 socket.on('roomList', (rooms) => {
     renderRoomList(rooms);
 });
 
 socket.on('roomCreated', (roomId) => {
+    setButtonLoading(createRoomBtn, false);
+    newRoomNameInput.value = '';
     socket.emit('joinRoom', roomId);
 });
 
@@ -217,7 +367,22 @@ socket.on('roomState', (room) => {
     renderRoomUI(room);
 });
 
-// Game Events
+// --- Game Events ---
+socket.on('gameStarting', ({ countdown }) => {
+    if (countdownInterval) clearInterval(countdownInterval);
+    let remaining = Number(countdown) || 3;
+    showNotification(`Game starting in ${remaining}...`, 1100);
+    countdownInterval = setInterval(() => {
+        remaining -= 1;
+        if (remaining > 0) {
+            showNotification(`Game starting in ${remaining}...`, 1100);
+        } else {
+            clearInterval(countdownInterval);
+            countdownInterval = null;
+        }
+    }, 1000);
+});
+
 socket.on('gameState', (state) => {
     updateGameUI(state);
 });
@@ -227,192 +392,241 @@ socket.on('yourHand', (hand) => {
     renderHand();
 });
 
+socket.on('passAccepted', () => {
+    hasPassedThisRound = true;
+    setButtonLoading(passBtn, false);
+    passBtn.classList.add('hidden');
+    showToast('Cards Passed', 'success');
+    animatePass();
+});
+
 socket.on('gameOver', (results) => {
-    let msg = 'Game Over! Scores:\n';
-    results.forEach(r => msg += `${r.name}: ${r.score}\n`);
-    alert(msg);
-    // Stay in room, reset to waiting? 
-    // Server handles reset logic or we wait for roomState update
+    scoreListEl.innerHTML = '';
+    results.forEach(entry => {
+        const li = document.createElement('li');
+        if (entry.isWinner) li.classList.add('winner-row');
+
+        const left = document.createElement('span');
+        left.textContent = `#${entry.rank} ${entry.name}${entry.isWinner ? ' 🏆' : ''}`;
+        const right = document.createElement('span');
+        right.textContent = `${entry.score} pts`;
+
+        li.appendChild(left);
+        li.appendChild(right);
+        scoreListEl.appendChild(li);
+    });
+    scoreboardModal.classList.remove('hidden');
+});
+
+closeScoreBtn.addEventListener('click', () => {
+    scoreboardModal.classList.add('hidden');
 });
 
 socket.on('reset', (msg) => {
-    alert(msg);
-    // Usually implies back to waiting state
+    showToast(msg, 'warning');
+    resetLocalGameUI();
 });
 
 socket.on('error', (msg) => {
     console.warn('[Server Error]:', msg);
+    setButtonLoading(createRoomBtn, false);
+    setButtonLoading(startGameBtn, false);
+    setButtonLoading(passBtn, false);
     showToast(msg, 'error');
 });
 
-// Stats
 socket.on('updateStats', (stats) => {
-    // We can store these globally or render to profile modal
-    window.myStats = stats;
+    myStats = stats;
 });
 
-// --- Lobby Logic ---
-createRoomBtn.addEventListener('click', () => {
+// --- Lobby Controls ---
+createRoomForm.addEventListener('submit', (event) => {
+    event.preventDefault();
     if (!checkOperationCooldown('createRoom', 1000)) {
         showToast('Please wait before creating another room', 'warning');
         return;
     }
     const name = newRoomNameInput.value.trim();
-    if (name) {
-        setButtonLoading(createRoomBtn, true);
-        socket.emit('createRoom', name);
-        setTimeout(() => setButtonLoading(createRoomBtn, false), 1000);
-    } else {
+    if (!name) {
         showToast('Please enter a room name', 'warning');
+        return;
     }
+    setButtonLoading(createRoomBtn, true);
+    socket.emit('createRoom', name);
 });
 
 function renderRoomList(rooms) {
     roomListEl.innerHTML = '';
+    if (!rooms || rooms.length === 0) {
+        const li = document.createElement('li');
+        li.className = 'empty-state';
+        li.textContent = 'No rooms available yet. Create one below!';
+        roomListEl.appendChild(li);
+        return;
+    }
+
     rooms.forEach(room => {
         const li = document.createElement('li');
-        li.innerHTML = `
-            <span>${room.name} (${room.playerCount}/4) - ${room.status}</span>
-            <button onclick="joinRoom('${room.id}')">Join</button>
-        `;
+        const info = document.createElement('span');
+        info.textContent = `${room.name} (${room.playerCount}/4) - ${room.status}`;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = room.status === 'playing' && room.playerCount >= 4 ? 'Watch' : 'Join';
+        btn.addEventListener('click', () => socket.emit('joinRoom', room.id));
+
+        li.appendChild(info);
+        li.appendChild(btn);
         roomListEl.appendChild(li);
     });
 }
 
-window.joinRoom = (roomId) => {
-    socket.emit('joinRoom', roomId);
-};
-
-const avatarUpload = document.getElementById('avatar-upload');
-const saveAvatarBtn = document.getElementById('save-avatar-btn');
-const currentAvatarImg = document.getElementById('current-avatar');
-const avatarOptions = document.querySelectorAll('.avatar-option');
-
-let selectedAvatar = null;
-
-// Avatar Selection Logic
+// --- Avatar & Profile ---
 avatarOptions.forEach(opt => {
     opt.addEventListener('click', () => {
         const avatar = opt.dataset.avatar;
-        // Convert emoji to svg/base64 for consistency or just use text?
-        // Let's create a simple SVG data URI for emoji
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#f0f0f0"/><text x="50" y="65" font-size="60" text-anchor="middle">${avatar}</text></svg>`;
         selectedAvatar = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
         currentAvatarImg.src = selectedAvatar;
+        avatarUpload.value = '';
     });
 });
 
 saveAvatarBtn.addEventListener('click', async () => {
-    // Check file upload
     if (avatarUpload.files && avatarUpload.files[0]) {
         const file = avatarUpload.files[0];
         if (file.size > 50000) {
-            alert('File too large (max 50KB)');
+            showToast('File too large (max 50KB)', 'warning');
             return;
         }
         const reader = new FileReader();
         reader.onload = async (e) => {
             selectedAvatar = e.target.result;
+            currentAvatarImg.src = selectedAvatar;
             await saveAvatarToServer(selectedAvatar);
         };
         reader.readAsDataURL(file);
     } else if (selectedAvatar) {
         await saveAvatarToServer(selectedAvatar);
+    } else {
+        showToast('Please select or upload an avatar first', 'warning');
     }
 });
 
 async function saveAvatarToServer(avatarData) {
-    const username = myUsername || getUsernameFromToken();
-    if (!username) return;
+    const token = getAuthToken();
+    if (!token) {
+        showToast('Please log in again', 'error');
+        return;
+    }
 
+    setButtonLoading(saveAvatarBtn, true);
     try {
         const res = await fetch('/api/updateAvatar', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, avatar: avatarData })
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`
+            },
+            body: JSON.stringify({ avatar: avatarData })
         });
         const data = await res.json();
-        if (data.success) {
-            alert('Avatar updated!');
-            // Update my avatar locally immediately?
-            // Room state update will handle it.
+        if (res.ok && data.success) {
+            showToast('Avatar updated!', 'success');
+        } else {
+            showToast(data.error || 'Failed to update avatar', 'error');
         }
     } catch (e) {
         console.error(e);
-        alert('Failed to update avatar');
+        showToast('Failed to update avatar', 'error');
+    } finally {
+        setButtonLoading(saveAvatarBtn, false);
     }
 }
 
-// Fetch Profile Logic (Update to include avatar)
+function renderProfileStats(stats) {
+    profileStatsEl.innerHTML = '';
+    const entries = [
+        ['Rank', `#${stats.rank ?? '-'}`],
+        ['Wins', String(stats.wins ?? 0)],
+        ['Games Played', String(stats.games_played ?? 0)],
+        ['Shoot Moons', String(stats.shoot_moons ?? 0)],
+        ['Busts', String(stats.busts ?? 0)]
+    ];
+
+    entries.forEach(([label, value]) => {
+        const div = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = `${label}: `;
+        div.appendChild(strong);
+        div.appendChild(document.createTextNode(value));
+        profileStatsEl.appendChild(div);
+    });
+}
+
+function renderMatchHistory(history) {
+    matchHistoryListEl.innerHTML = '';
+    if (!history || history.length === 0) {
+        const li = document.createElement('li');
+        li.textContent = 'No matches played yet.';
+        matchHistoryListEl.appendChild(li);
+        return;
+    }
+
+    history.forEach(item => {
+        const li = document.createElement('li');
+        const left = document.createElement('span');
+        const moonTag = item.shot_moon ? ' 🌙' : '';
+        left.textContent = `Rank #${item.rank} — ${item.score} pts${moonTag}`;
+
+        const right = document.createElement('span');
+        right.textContent = item.match_date ? new Date(item.match_date).toLocaleString() : '';
+
+        li.appendChild(left);
+        li.appendChild(right);
+        matchHistoryListEl.appendChild(li);
+    });
+}
+
 async function showProfile() {
     profileModal.classList.remove('hidden');
 
-    // Fetch user info for avatar
-    const username = myUsername || getUsernameFromToken();
-    if (username) {
-        try {
-            // Get stats and avatar
-            const res = await fetch(`/api/profile/${username}`);
-            const data = await res.json();
-            if (data.user && data.user.avatar) {
-                currentAvatarImg.src = data.user.avatar;
-            }
-        } catch (e) { console.error(e); }
+    const username = getUsernameFromToken();
+    if (!username) return;
 
-        // Fetch Stats (using existing or new endpoint? Existing stats logic relies on window.myStats or needs fetch)
-        if (window.myStats) {
-            profileStatsEl.innerHTML = `
-                <div><strong>Rank:</strong> #${window.myStats.rank}</div>
-                <div><strong>Wins:</strong> ${window.myStats.wins}</div>
-                <div><strong>Games Played:</strong> ${window.myStats.games_played}</div>
-                <div><strong>Shoot Moons:</strong> ${window.myStats.shoot_moons}</div>
-                <div><strong>Busts:</strong> ${window.myStats.busts}</div>
-            `;
+    if (myStats) {
+        renderProfileStats(myStats);
+    }
+
+    try {
+        const [profileRes, historyRes] = await Promise.all([
+            fetch(`/api/profile/${encodeURIComponent(username)}`),
+            fetch(`/api/history/${encodeURIComponent(username)}`)
+        ]);
+
+        if (profileRes.ok) {
+            const profileData = await profileRes.json();
+            if (profileData.user) {
+                currentAvatarImg.src = profileData.user.avatar || DEFAULT_AVATAR;
+                myStats = {
+                    rank: profileData.user.rank,
+                    wins: profileData.user.wins,
+                    games_played: profileData.user.games_played,
+                    shoot_moons: profileData.user.shoot_moons,
+                    busts: profileData.user.busts
+                };
+                renderProfileStats(myStats);
+            }
         }
 
-        // Fetch History (existing logic)
-        // ...
+        if (historyRes.ok) {
+            const historyData = await historyRes.json();
+            renderMatchHistory(historyData.history);
+        }
+    } catch (e) {
+        console.error('Failed to load profile:', e);
     }
-    // ...
 }
-
-// Effect Logic
-socket.on('effect', (data) => {
-    const overlay = document.getElementById('effect-overlay');
-    overlay.classList.remove('hidden'); // Ensure overlay container is visible
-    overlay.style.display = 'flex'; // Force flex display
-
-    // Hide all effects first
-    document.getElementById('qs-effect').classList.add('hidden');
-    document.getElementById('heart-break-effect').classList.add('hidden');
-    moonAnimation.classList.add('hidden');
-
-    if (data.type === 'heartsBroken') {
-        const el = document.getElementById('heart-break-effect');
-        el.classList.remove('hidden');
-        setTimeout(() => {
-            el.classList.add('hidden');
-            overlay.classList.add('hidden');
-            overlay.style.display = 'none';
-        }, 2500);
-    } else if (data.type === 'queenSpades') {
-        const el = document.getElementById('qs-effect');
-        el.classList.remove('hidden');
-        setTimeout(() => {
-            el.classList.add('hidden');
-            overlay.classList.add('hidden');
-            overlay.style.display = 'none';
-        }, 2500);
-    } else if (data.type === 'shootMoon') {
-        moonAnimation.classList.remove('hidden');
-        setTimeout(() => {
-            moonAnimation.classList.add('hidden');
-            overlay.classList.add('hidden');
-            overlay.style.display = 'none';
-        }, 4000);
-    }
-});
-
 
 showProfileBtn.addEventListener('click', showProfile);
 inGameProfileBtn.addEventListener('click', showProfile);
@@ -421,13 +635,71 @@ closeProfileBtn.addEventListener('click', () => {
     profileModal.classList.add('hidden');
 });
 
-// --- Room Logic ---
+profileModal.addEventListener('click', (event) => {
+    if (event.target === profileModal) {
+        profileModal.classList.add('hidden');
+    }
+});
+
+// --- Effects ---
+socket.on('effect', (data) => {
+    if (data.type === 'shootMoon') {
+        if (moonTimer) clearTimeout(moonTimer);
+        moonAnimation.classList.remove('hidden');
+        moonTimer = setTimeout(() => {
+            moonAnimation.classList.add('hidden');
+            moonTimer = null;
+        }, 3000);
+        return;
+    }
+
+    if (effectTimer) clearTimeout(effectTimer);
+    effectOverlay.classList.remove('hidden');
+    qsEffectEl.classList.add('hidden');
+    heartBreakEffectEl.classList.add('hidden');
+
+    if (data.type === 'heartsBroken') {
+        heartBreakEffectEl.classList.remove('hidden');
+    } else if (data.type === 'queenSpades') {
+        qsEffectEl.classList.remove('hidden');
+    } else {
+        effectOverlay.classList.add('hidden');
+        return;
+    }
+
+    effectTimer = setTimeout(() => {
+        qsEffectEl.classList.add('hidden');
+        heartBreakEffectEl.classList.add('hidden');
+        effectOverlay.classList.add('hidden');
+        effectTimer = null;
+    }, 2500);
+});
+
+socket.on('shootTheMoonOption', () => {
+    setTimeout(() => {
+        moonAnimation.classList.add('hidden');
+        moonChoiceModal.classList.remove('hidden');
+    }, 3000);
+});
+
+moonSubBtn.addEventListener('click', () => {
+    socket.emit('chooseMoonOption', 'subtract');
+    moonChoiceModal.classList.add('hidden');
+});
+
+moonAddBtn.addEventListener('click', () => {
+    socket.emit('chooseMoonOption', 'add');
+    moonChoiceModal.classList.add('hidden');
+});
+
+// --- Room & Table Logic ---
 leaveRoomBtn.addEventListener('click', () => {
-    socket.emit('leaveRoom', currentRoomId);
+    const roomToLeave = currentRoomId;
+    currentRoomId = null;
+    socket.emit('leaveRoom', roomToLeave);
+    resetLocalGameUI();
     gameScreen.classList.add('hidden');
     lobbyScreen.classList.remove('hidden');
-    currentRoomId = null;
-    myPlayerIndex = -1;
 });
 
 startGameBtn.addEventListener('click', () => {
@@ -440,130 +712,107 @@ startGameBtn.addEventListener('click', () => {
     setTimeout(() => setButtonLoading(startGameBtn, false), 1000);
 });
 
-// Removed seatArrows listener
-
 function renderRoomUI(room) {
-    // Determine if I am seated
-    const mySeat = room.players.findIndex(p => p && p.username === (window.myUsername || getUsernameFromToken()));
+    const activeUsername = getUsernameFromToken();
+    const mySeat = room.players.findIndex(p => p && p.username === activeUsername);
     myPlayerIndex = mySeat;
 
-    // Removed seatSelectionOverlay logic since auto-assigned
+    renderSeats(room.players, null);
 
-    if (mySeat !== -1) {
-        // I am seated
-        updateOpponents(room.players);
-
-        // Host controls
-        if (room.hostId === (window.myUsername || getUsernameFromToken()) && room.status === 'waiting') {
-            // Auto-start is enabled, so we don't need the button.
-            // Maybe show a status message instead?
-            startGameBtn.classList.add('hidden');
-        } else {
-            startGameBtn.classList.add('hidden');
-        }
+    const isHost = room.hostId === activeUsername;
+    const isFull = room.players.every(p => p !== null);
+    if (isHost && room.status === 'waiting' && isFull) {
+        startGameBtn.classList.remove('hidden');
     } else {
-        // Spectator
-        updateSpectatorView(room.players);
         startGameBtn.classList.add('hidden');
     }
-}
 
-function getSeatName(idx) {
-    return ['Bottom', 'Left', 'Top', 'Right'][idx];
-}
-
-function getUsernameFromToken() {
-    // Simple decode if needed, or rely on login set
-    if (myUsername) return myUsername;
-    const token = localStorage.getItem('hearts_token');
-    if (token) {
-        try {
-            const payload = JSON.parse(atob(token.split('.')[1]));
-            myUsername = payload.username;
-            return myUsername;
-        } catch (e) { return null; }
+    if (room.status === 'waiting') {
+        const seatedCount = room.players.filter(p => p !== null).length;
+        gamePhaseEl.textContent = `Room: ${room.name} (${seatedCount}/4 waiting)`;
     }
-    return null;
 }
 
-function updateOpponents(players) {
-    if (myPlayerIndex === -1) return; // Should use updateSpectatorView
-
+function renderSeats(players, gameState) {
     players.forEach((p, index) => {
-        // Clear if null
+        const posId = getPositionId(index);
+        const el = document.getElementById(posId);
+        if (!el) return;
+
+        const img = el.querySelector('.avatar-img');
+        const nameEl = el.querySelector('.avatar-name');
+        const backContainer = el.querySelector('.card-back-container');
+
         if (!p) {
-            // Handle empty seat visual if needed
+            img.src = DEFAULT_AVATAR;
+            nameEl.textContent = 'Empty';
+            el.classList.remove('active-turn', 'disconnected');
+            if (backContainer) backContainer.innerHTML = '';
             return;
         }
 
-        const relativeIndex = (index - myPlayerIndex + 4) % 4;
-        let posId = '';
-        if (index === myPlayerIndex) posId = 'player-me';
-        else if (relativeIndex === 1) posId = 'player-left';
-        else if (relativeIndex === 2) posId = 'player-top';
-        else if (relativeIndex === 3) posId = 'player-right';
-
-        const el = document.getElementById(posId);
-        if (el) {
-            // Update Avatar
-            const img = el.querySelector('.avatar-img');
-            const nameEl = el.querySelector('.avatar-name');
-
-            if (p.avatar) {
-                img.src = p.avatar;
-            } else {
-                // Default avatar if none set
-                // Fix btoa unicode issue
-                img.src = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#ddd"/><text x="50" y="55" font-size="40" text-anchor="middle" dominant-baseline="middle">👤</text></svg>`)))}`;
-            }
-
-            if (currentPhase === 'passing' && p.hasPassed) {
-                nameEl.textContent = p.name + ' ✓';
-            } else {
-                nameEl.textContent = p.name;
-            }
+        const nextSrc = p.avatar || DEFAULT_AVATAR;
+        if (img.src !== nextSrc) {
+            img.src = nextSrc;
         }
-    });
-}
 
-function updateSpectatorView(players) {
-    // View as if sitting at Bottom (0)
-    players.forEach((p, index) => {
-        let posId = '';
-        if (index === 0) posId = 'player-me';
-        else if (index === 1) posId = 'player-left';
-        else if (index === 2) posId = 'player-top';
-        else if (index === 3) posId = 'player-right';
+        if (p.connected === false) {
+            el.classList.add('disconnected');
+        } else {
+            el.classList.remove('disconnected');
+        }
 
-        const el = document.getElementById(posId);
-        if (el) {
-            const img = el.querySelector('.avatar-img');
-            const nameEl = el.querySelector('.avatar-name');
+        let label = p.name;
+        if (gameState && gameState.gamePhase === 'passing' && p.hasPassed) {
+            label += ' ✓';
+        }
+        if (p.connected === false) {
+            label += ' (Offline)';
+        }
+        nameEl.textContent = label;
 
-            if (p) {
-                if (p.avatar) {
-                    img.src = p.avatar;
-                } else {
-                    img.src = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#ddd"/><text x="50" y="55" font-size="40" text-anchor="middle" dominant-baseline="middle">👤</text></svg>`)))}`;
-                }
-                nameEl.textContent = p.name;
+        if (gameState) {
+            if (index === gameState.currentTurn && gameState.gamePhase === 'playing') {
+                el.classList.add('active-turn');
             } else {
-                img.src = '';
-                nameEl.textContent = 'Empty';
+                el.classList.remove('active-turn');
+            }
+
+            if (backContainer && posId !== 'player-me') {
+                backContainer.innerHTML = '';
+                if (typeof p.cardCount === 'number' && p.cardCount > 0) {
+                    const badge = document.createElement('span');
+                    badge.className = 'card-back-badge';
+                    badge.textContent = `🂠 ${p.cardCount}`;
+                    backContainer.appendChild(badge);
+                }
             }
         }
     });
 }
 
 function updateGameUI(state) {
+    const previousPhase = currentPhase;
     currentPhase = state.gamePhase;
     passDirection = state.passDirection;
+
+    if (previousPhase !== 'passing' && currentPhase === 'passing') {
+        selectedCards = [];
+        hasPassedThisRound = false;
+    }
+
     gamePhaseEl.textContent = `Phase: ${state.gamePhase} (Round ${state.roundNumber + 1})`;
+    passDirectionEl.textContent = PASS_DIRECTION_LABELS[state.passDirection] || '';
+
+    if (state.heartsBroken) {
+        heartsBrokenBadge.classList.remove('hidden');
+    } else {
+        heartsBrokenBadge.classList.add('hidden');
+    }
 
     // Pass Arrow
     passArrowEl.className = '';
     if (state.gamePhase === 'passing') {
-        passArrowEl.classList.remove('hidden');
         if (state.passDirection === 0) passArrowEl.classList.add('rotate-left');
         else if (state.passDirection === 1) passArrowEl.classList.add('rotate-right');
         else if (state.passDirection === 2) passArrowEl.classList.add('rotate-across');
@@ -572,99 +821,67 @@ function updateGameUI(state) {
         passArrowEl.classList.add('hidden');
     }
 
-    // Scoreboards
+    // Scoreboards (safe DOM construction)
     roundScoreListEl.innerHTML = '';
     totalScoreListEl.innerHTML = '';
 
     state.players.forEach(p => {
-        // Round Score
-        let li = document.createElement('li');
-        li.innerHTML = `<span>${p.name}</span> <span>${p.roundScore}</span>`;
-        roundScoreListEl.appendChild(li);
+        if (!p) return;
 
-        // Total Score
-        li = document.createElement('li');
-        li.innerHTML = `<span>${p.name}</span> <span>${p.score}</span>`;
-        totalScoreListEl.appendChild(li);
+        const roundLi = document.createElement('li');
+        const roundName = document.createElement('span');
+        roundName.textContent = p.name;
+        const roundVal = document.createElement('span');
+        roundVal.textContent = String(p.roundScore);
+        roundLi.appendChild(roundName);
+        roundLi.appendChild(roundVal);
+        roundScoreListEl.appendChild(roundLi);
+
+        const totalLi = document.createElement('li');
+        const totalName = document.createElement('span');
+        totalName.textContent = p.name;
+        const totalVal = document.createElement('span');
+        totalVal.textContent = String(p.score);
+        totalLi.appendChild(totalName);
+        totalLi.appendChild(totalVal);
+        totalScoreListEl.appendChild(totalLi);
     });
 
-    // Avatars & Turn
-    state.players.forEach((p, index) => {
-        if (myPlayerIndex === -1) {
-            // Spectator view logic for turn highlight
-            let posId = '';
-            if (index === 0) posId = 'player-me';
-            else if (index === 1) posId = 'player-left';
-            else if (index === 2) posId = 'player-top';
-            else if (index === 3) posId = 'player-right';
-            const el = document.getElementById(posId);
-            if (el) {
-                if (index === state.currentTurn && state.gamePhase === 'playing') el.classList.add('active-turn');
-                else el.classList.remove('active-turn');
-            }
-            return;
+    // Seats & My Score
+    renderSeats(state.players, state);
+    const me = myPlayerIndex !== -1 ? state.players[myPlayerIndex] : null;
+    if (me) {
+        document.getElementById('my-score').textContent = `Score: ${me.score} (${me.roundScore})`;
+        if (me.hasPassed) {
+            hasPassedThisRound = true;
         }
-
-        const relativeIndex = (index - myPlayerIndex + 4) % 4;
-        let posId = '';
-        if (index === myPlayerIndex) posId = 'player-me';
-        else if (relativeIndex === 1) posId = 'player-left';
-        else if (relativeIndex === 2) posId = 'player-top';
-        else if (relativeIndex === 3) posId = 'player-right';
-
-        const el = document.getElementById(posId);
-        if (el) {
-            if (index === state.currentTurn && state.gamePhase === 'playing') el.classList.add('active-turn');
-            else el.classList.remove('active-turn');
-
-            if (index === myPlayerIndex) {
-                document.getElementById('my-score').textContent = `Score: ${p.score} (${p.roundScore})`;
-            }
-
-            // Checkmark
-            if (state.gamePhase === 'passing' && p.hasPassed) {
-                el.querySelector('.avatar-name').textContent = p.name + ' ✓';
-            } else {
-                el.querySelector('.avatar-name').textContent = p.name;
-            }
-
-            // Update Avatar if changed (though roomState usually handles this, gameState has it too)
-            const img = el.querySelector('.avatar-img');
-            if (p.avatar && img.src !== p.avatar) {
-                img.src = p.avatar;
-            }
-        }
-    });
+    }
 
     renderTrick(state.currentTrick);
 
-    if (currentPhase === 'passing' && myPlayerIndex !== -1) {
+    if (currentPhase === 'passing' && myPlayerIndex !== -1 && !hasPassedThisRound) {
         passBtn.classList.remove('hidden');
-        if (selectedCards.length === 3) passBtn.disabled = false;
-        else passBtn.disabled = true;
+        passBtn.disabled = selectedCards.length !== 3;
     } else {
         passBtn.classList.add('hidden');
-        selectedCards = [];
+        if (currentPhase !== 'passing') {
+            selectedCards = [];
+            hasPassedThisRound = false;
+        }
     }
 }
 
-// ... Keep existing helper functions (createCardElement, getSuitSymbol, etc.) but update renderTrick for relative positioning
 function renderTrick(trick) {
     trickAreaEl.innerHTML = '';
     trick.forEach(play => {
-        let relativeIndex;
-        if (myPlayerIndex === -1) {
-            // Spectator: 0 is bottom
-            relativeIndex = play.playerId;
-        } else {
-            relativeIndex = (play.playerId - myPlayerIndex + 4) % 4;
-        }
+        const relativeIndex = myPlayerIndex === -1
+            ? play.playerId
+            : (play.playerId - myPlayerIndex + 4) % 4;
 
-        let pos = '';
+        let pos = 'right';
         if (relativeIndex === 0) pos = 'bottom';
         else if (relativeIndex === 1) pos = 'left';
         else if (relativeIndex === 2) pos = 'top';
-        else if (relativeIndex === 3) pos = 'right';
 
         const cardEl = createCardElement(play.card);
         cardEl.classList.add('trick-card');
@@ -677,11 +894,26 @@ function createCardElement(card) {
     const el = document.createElement('div');
     el.className = `card ${['H', 'D'].includes(card.suit) ? 'red' : 'black'}`;
     const suitSymbol = getSuitSymbol(card.suit);
-    el.innerHTML = `
-        <div class="corner-top">${card.rank}<br>${suitSymbol}</div>
-        <div class="center-suit">${suitSymbol}</div>
-        <div class="corner-bottom">${card.rank}<br>${suitSymbol}</div>
-    `;
+
+    const topCorner = document.createElement('div');
+    topCorner.className = 'corner-top';
+    topCorner.appendChild(document.createTextNode(card.rank));
+    topCorner.appendChild(document.createElement('br'));
+    topCorner.appendChild(document.createTextNode(suitSymbol));
+
+    const center = document.createElement('div');
+    center.className = 'center-suit';
+    center.textContent = suitSymbol;
+
+    const bottomCorner = document.createElement('div');
+    bottomCorner.className = 'corner-bottom';
+    bottomCorner.appendChild(document.createTextNode(card.rank));
+    bottomCorner.appendChild(document.createElement('br'));
+    bottomCorner.appendChild(document.createTextNode(suitSymbol));
+
+    el.appendChild(topCorner);
+    el.appendChild(center);
+    el.appendChild(bottomCorner);
     return el;
 }
 
@@ -691,11 +923,13 @@ function getSuitSymbol(suit) {
         case 'D': return '♦';
         case 'S': return '♠';
         case 'C': return '♣';
-            return '';
+        default: return '';
     }
 }
 
 function toggleSelection(card, el) {
+    if (hasPassedThisRound) return;
+
     const index = selectedCards.findIndex(c => c.suit === card.suit && c.rank === card.rank);
     if (index === -1) {
         if (selectedCards.length < 3) {
@@ -718,7 +952,7 @@ function renderHand() {
                 toggleSelection(card, cardEl);
             } else if (currentPhase === 'playing') {
                 if (!checkOperationCooldown('playCard', 300)) {
-                    return; // Prevent rapid clicking
+                    return;
                 }
                 socket.emit('playCard', card);
             }
@@ -731,6 +965,7 @@ function renderHand() {
 }
 
 passBtn.addEventListener('click', () => {
+    if (hasPassedThisRound) return;
     if (selectedCards.length !== 3) {
         showToast('Please select exactly 3 cards', 'warning');
         return;
@@ -740,50 +975,45 @@ passBtn.addEventListener('click', () => {
     }
     setButtonLoading(passBtn, true);
     socket.emit('passCards', selectedCards);
-    passBtn.classList.add('hidden');
-    showToast('Cards Passed', 'success');
-    animatePass();
-    setTimeout(() => setButtonLoading(passBtn, false), 500);
 });
 
 function animatePass() {
-    // ... Copy animation logic from previous script, update target finding ...
-    const myArea = document.querySelector('.my-hand');
-    const selectedEls = myArea.querySelectorAll('.card.selected');
+    const selectedEls = myHandEl.querySelectorAll('.card.selected');
 
     selectedEls.forEach(el => {
         const clone = el.cloneNode(true);
         const rect = el.getBoundingClientRect();
         clone.style.position = 'fixed';
-        clone.style.top = rect.top + 'px';
-        clone.style.left = rect.left + 'px';
-        clone.style.zIndex = 1000;
+        clone.style.top = `${rect.top}px`;
+        clone.style.left = `${rect.left}px`;
+        clone.style.zIndex = '1000';
         clone.classList.remove('selected');
         document.body.appendChild(clone);
 
-        el.style.opacity = 0;
+        el.style.opacity = '0.35';
 
         let targetEl = null;
-        if (passDirection === 0) targetEl = document.querySelector('#player-left .avatar');
-        else if (passDirection === 1) targetEl = document.querySelector('#player-right .avatar');
-        else if (passDirection === 2) targetEl = document.querySelector('#player-top .avatar');
+        if (passDirection === 0) targetEl = document.querySelector('#player-left .avatar-img');
+        else if (passDirection === 1) targetEl = document.querySelector('#player-right .avatar-img');
+        else if (passDirection === 2) targetEl = document.querySelector('#player-top .avatar-img');
 
-        let targetX, targetY;
+        let targetX;
+        let targetY;
         if (targetEl) {
-            const rect = targetEl.getBoundingClientRect();
-            targetX = rect.left + rect.width / 2;
-            targetY = rect.top + rect.height / 2;
+            const targetRect = targetEl.getBoundingClientRect();
+            targetX = targetRect.left + targetRect.width / 2;
+            targetY = targetRect.top + targetRect.height / 2;
         } else {
-            const tableCenter = document.querySelector('.table').getBoundingClientRect();
-            targetX = tableCenter.left + tableCenter.width / 2;
-            targetY = tableCenter.top + tableCenter.height / 2;
+            const tableRect = document.querySelector('.table').getBoundingClientRect();
+            targetX = tableRect.left + tableRect.width / 2;
+            targetY = tableRect.top + tableRect.height / 2;
         }
 
         setTimeout(() => {
             clone.style.transition = 'all 0.5s ease-in';
-            clone.style.top = targetY + 'px';
-            clone.style.left = targetX + 'px';
-            clone.style.opacity = 0;
+            clone.style.top = `${targetY}px`;
+            clone.style.left = `${targetX}px`;
+            clone.style.opacity = '0';
             clone.style.transform = 'scale(0.5)';
         }, 50);
 
@@ -792,38 +1022,3 @@ function animatePass() {
         }, 600);
     });
 }
-
-function showNotification(text) {
-    notificationArea.textContent = text;
-    notificationArea.style.opacity = 1;
-    setTimeout(() => {
-        notificationArea.style.opacity = 0;
-    }, 2000);
-}
-
-// Add disconnect detection
-socket.on('disconnect', () => {
-    showToast('Disconnected from server. Attempting to reconnect...', 'warning');
-});
-
-socket.on('reconnect', () => {
-    showToast('Reconnected to server!', 'success');
-});
-
-socket.on('shootTheMoonOption', () => {
-    moonAnimation.classList.remove('hidden');
-    setTimeout(() => {
-        moonAnimation.classList.add('hidden');
-        moonChoiceModal.classList.remove('hidden');
-    }, 3000);
-});
-
-moonSubBtn.addEventListener('click', () => {
-    socket.emit('chooseMoonOption', 'subtract');
-    moonChoiceModal.classList.add('hidden');
-});
-
-moonAddBtn.addEventListener('click', () => {
-    socket.emit('chooseMoonOption', 'add');
-    moonChoiceModal.classList.add('hidden');
-});
