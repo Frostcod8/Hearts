@@ -314,4 +314,109 @@ describe('Validation & GameRoom', () => {
         assert.equal(sanitizeDanmaku('  hello \n  world  ', 10), 'hello worl');
         assert.equal(sanitizeDanmaku('   '), '');
     });
+
+    it('calculates 4-player ELO with >=2 registered humans guard and unlocks cosmetics/titles', () => {
+        const {
+            calculateFourPlayerElo,
+            computeCosmetics,
+            createMatchStats,
+            recordTrickStats,
+            assignMatchTitles,
+            getEloTier
+        } = require('../src/game/rivalry');
+
+        // Solo human vs 3 bots must NOT apply ELO
+        const soloRanked = [
+            { username: 'alice', name: 'alice', score: 12, rank: 1, isWinner: true, player: { isBot: false, isGuest: false } },
+            { username: 'bot_1', name: 'AI 1', score: 40, rank: 2, isWinner: false, player: { isBot: true } },
+            { username: 'bot_2', name: 'AI 2', score: 65, rank: 3, isWinner: false, player: { isBot: true } },
+            { username: 'bot_3', name: 'AI 3', score: 102, rank: 4, isWinner: false, player: { isBot: true } }
+        ];
+        const soloCalc = calculateFourPlayerElo(soloRanked, { alice: 1200 });
+        assert.equal(soloCalc.applied, false);
+
+        // 4 registered humans MUST apply ELO (winner gains, last place loses)
+        const fullRanked = [
+            { username: 'alice', name: 'alice', score: 10, rank: 1, isWinner: true, player: { isBot: false, isGuest: false } },
+            { username: 'bob', name: 'bob', score: 32, rank: 2, isWinner: false, player: { isBot: false, isGuest: false } },
+            { username: 'carol', name: 'carol', score: 58, rank: 3, isWinner: false, player: { isBot: false, isGuest: false } },
+            { username: 'dave', name: 'dave', score: 105, rank: 4, isWinner: false, player: { isBot: false, isGuest: false } }
+        ];
+        const fullCalc = calculateFourPlayerElo(fullRanked, { alice: 1200, bob: 1200, carol: 1200, dave: 1200 });
+        assert.equal(fullCalc.applied, true);
+        assert.ok(fullCalc.changes.alice.delta > 0);
+        assert.ok(fullCalc.changes.dave.delta < 0);
+        assert.equal(getEloTier(1520).id, 'diamond');
+
+        // Cosmetics unlock tiers
+        assert.equal(computeCosmetics({ wins: 0, elo: 1200 }).cardBack, 'classic');
+        assert.equal(computeCosmetics({ wins: 6, elo: 1220 }).cardBack, 'crimson_royal');
+        assert.equal(computeCosmetics({ wins: 15, elo: 1360 }).cardBack, 'amethyst_queen');
+        assert.equal(computeCosmetics({ shoot_moons: 5, elo: 1550 }).cardBack, 'starlight_gold');
+        assert.equal(computeCosmetics({ shoot_moons: 5, elo: 1550 }).avatarFrame, 'grandmaster');
+
+        // Rivalry & Titles
+        const stats = createMatchStats();
+        const pAlice = { username: 'alice', name: 'alice', isBot: false, isGuest: false };
+        const pDave = { username: 'dave', name: 'dave', isBot: false, isGuest: false };
+        recordTrickStats({
+            matchStats: stats,
+            trickSnapshot: [
+                { player: pAlice, card: { suit: 'S', rank: 'Q', value: 12 } },
+                { player: pDave, card: { suit: 'C', rank: 'A', value: 14 } }
+            ],
+            winner: pDave,
+            netPoints: 13,
+            roundNumber: 0,
+            trickNumber: 4,
+            leadSuit: 'C'
+        });
+        assert.equal(stats.rivalryDeltas.length, 1);
+        assert.equal(stats.rivalryDeltas[0].qsFed, 1);
+        const titles = assignMatchTitles(fullRanked, stats);
+        assert.equal(titles.alice.zh, '精准喂猪王');
+        assert.equal(titles.dave.zh, '慈善接盘侠');
+    });
+
+    it('builds millisecond AI round review with accuracy and key moments', () => {
+        const {
+            createRoundReviewLog,
+            recordPlayForReview,
+            attachTrickOutcomeToReview,
+            buildRoundReview
+        } = require('../src/game/review');
+        const { createRoundMemory } = require('../src/game/ai');
+
+        const log = createRoundReviewLog();
+        const p0 = { id: 0, username: 'alice', name: 'alice', isBot: false, isAutoPlay: false, score: 0, roundScore: 0, penaltyPoints: 0 };
+        const players = [
+            p0,
+            { id: 1, username: 'b1', name: 'b1', isBot: true, score: 0, roundScore: 0, penaltyPoints: 0 },
+            { id: 2, username: 'b2', name: 'b2', isBot: true, score: 0, roundScore: 0, penaltyPoints: 0 },
+            { id: 3, username: 'b3', name: 'b3', isBot: true, score: 0, roundScore: 0, penaltyPoints: 0 }
+        ];
+        recordPlayForReview({
+            reviewLog: log,
+            player: p0,
+            handBefore: [
+                { suit: 'S', rank: 'Q', value: 12 },
+                { suit: 'D', rank: '3', value: 3 }
+            ],
+            chosenCard: { suit: 'S', rank: 'Q', value: 12 },
+            currentTrickBefore: [{ playerId: 1, card: { suit: 'C', rank: 'K', value: 13 } }],
+            heartsBroken: true,
+            tricksPlayed: 5,
+            players,
+            roundMemory: createRoundMemory(),
+            jackOfDiamonds: false,
+            moonThreat: null
+        });
+        attachTrickOutcomeToReview(log, 6, 1, 13, false);
+
+        const review = buildRoundReview(log, players, 0);
+        assert.equal(review.round, 1);
+        assert.equal(review.players.length, 1);
+        assert.ok(review.players[0].accuracy >= 50 && review.players[0].accuracy <= 100);
+        assert.equal(review.keyMoments[0].tag, '!!');
+    });
 });

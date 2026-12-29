@@ -27,9 +27,15 @@ const joinRoomPasswordInput = document.getElementById('join-room-password');
 const passwordCancelBtn = document.getElementById('password-cancel-btn');
 const scoreboardModal = document.getElementById('scoreboard');
 const scoreListEl = document.getElementById('score-list');
+const eloStatusNoteEl = document.getElementById('elo-status-note');
+const matchHighlightsEl = document.getElementById('match-highlights');
+const matchReviewSummaryEl = document.getElementById('match-review-summary');
+const readyNextBtn = document.getElementById('ready-next-btn');
+const saveShareCardBtn = document.getElementById('save-share-card-btn');
 const closeScoreBtn = document.getElementById('close-score');
 const roundHistoryModal = document.getElementById('round-history-modal');
 const roundHistorySummaryEl = document.getElementById('round-history-summary');
+const roundReviewBoxEl = document.getElementById('round-review-box');
 const roundHistoryTableWrap = document.getElementById('round-history-table-wrap');
 const closeRoundHistoryBtn = document.getElementById('close-round-history-btn');
 const lastTrickModal = document.getElementById('last-trick-modal');
@@ -50,6 +56,7 @@ const statusMsg = document.getElementById('status-msg');
 // Lobby UI
 const roomListEl = document.getElementById('room-list');
 const leaderboardListEl = document.getElementById('leaderboard-list');
+const leaderboardTabBtns = document.querySelectorAll('.lb-tab');
 const refreshLeaderboardBtn = document.getElementById('refresh-leaderboard-btn');
 const quickAiBtn = document.getElementById('quick-ai-btn');
 const createRoomForm = document.getElementById('create-room-form');
@@ -66,6 +73,7 @@ const inGameProfileBtn = document.getElementById('in-game-profile-btn');
 const logoutBtn = document.getElementById('logout-btn');
 const closeProfileBtn = document.getElementById('close-profile-btn');
 const profileStatsEl = document.getElementById('profile-stats');
+const profileRivalrySectionEl = document.getElementById('profile-rivalry-section');
 const matchHistoryListEl = document.getElementById('match-history-list');
 
 // Avatar UI
@@ -124,6 +132,7 @@ const danmakuForm = document.getElementById('danmaku-form');
 const danmakuInput = document.getElementById('danmaku-input');
 const danmakuLane = document.getElementById('danmaku-lane');
 const moonThreatBanner = document.getElementById('moon-threat-banner');
+const rivalryBanner = document.getElementById('rivalry-banner');
 const feltInlayEl = document.querySelector('.table-felt-inlay');
 const throwPicker = document.getElementById('throw-picker');
 const throwPickerTitle = document.getElementById('throw-picker-title');
@@ -142,7 +151,12 @@ let currentRoomId = null;
 let currentRoomState = null;
 let latestRoomsList = [];
 let latestLeaderboard = [];
+let latestRivalries = null;
+let activeLeaderboardTab = 'elo';
 let latestGameState = null;
+let latestMatchSummary = null;
+let latestRoundReview = null;
+let hasClickedReadyNext = false;
 let myPlayerIndex = -1;
 let spectatorPerspective = 0;
 let selectedCards = [];
@@ -167,6 +181,7 @@ let effectTimer = null;
 let moonTimer = null;
 let tableShakeTimer = null;
 let climaxTimer = null;
+let rivalryBannerTimer = null;
 let notificationTimer = null;
 let countdownInterval = null;
 let turnTimerInterval = null;
@@ -185,7 +200,7 @@ langToggleBtns.forEach(btn => {
         window.HeartsI18n.toggleLang();
         authBtn.textContent = isLoginMode ? t('tabLogin') : t('tabRegister');
         renderRoomList(latestRoomsList);
-        renderLeaderboard(latestLeaderboard);
+        renderActiveLeaderboardTab();
         if (currentRoomState) renderRoomUI(currentRoomState);
         if (latestGameState) updateGameUI(latestGameState);
     });
@@ -486,8 +501,16 @@ function resetLocalGameUI() {
     if (throwPicker) throwPicker.classList.add('hidden');
     if (appearancePopover) appearancePopover.classList.add('hidden');
     if (moonThreatBanner) moonThreatBanner.classList.add('hidden');
+    if (rivalryBanner) rivalryBanner.classList.add('hidden');
+    if (rivalryBannerTimer) {
+        clearTimeout(rivalryBannerTimer);
+        rivalryBannerTimer = null;
+    }
     if (feltInlayEl) feltInlayEl.classList.remove('moon-threat-active');
     if (danmakuLane) danmakuLane.innerHTML = '';
+    latestMatchSummary = null;
+    latestRoundReview = null;
+    hasClickedReadyNext = false;
     pendingThrowSeat = null;
     document.getElementById('my-score').textContent = 'Score: 0';
 
@@ -495,7 +518,9 @@ function resetLocalGameUI() {
         const el = document.getElementById(posId);
         if (!el) return;
         el.classList.remove('active-turn', 'disconnected');
-        el.querySelector('.avatar-img').src = DEFAULT_AVATAR;
+        const img = el.querySelector('.avatar-img');
+        img.src = DEFAULT_AVATAR;
+        img.classList.remove('frame-emerald', 'frame-gold', 'frame-grandmaster');
         el.querySelector('.avatar-name').textContent = posId === 'player-me' ? 'Me' : t('emptySeat');
         const miniScore = el.querySelector('.player-mini-score');
         if (miniScore) {
@@ -623,16 +648,36 @@ logoutBtn.addEventListener('click', () => {
     location.reload();
 });
 
-// --- Leaderboard ---
+// --- Leaderboard (3 Tabs: ELO / Rivalry / Moons) ---
 async function loadLeaderboard() {
     try {
-        const res = await fetch('/api/leaderboard');
-        if (!res.ok) return;
-        const data = await res.json();
-        latestLeaderboard = data.leaderboard || [];
-        renderLeaderboard(latestLeaderboard);
+        const [lbRes, rivRes] = await Promise.all([
+            fetch('/api/leaderboard?sort=elo'),
+            fetch('/api/rivalries')
+        ]);
+        if (lbRes.ok) {
+            const data = await lbRes.json();
+            latestLeaderboard = data.leaderboard || [];
+        }
+        if (rivRes.ok) {
+            latestRivalries = await rivRes.json();
+        }
+        renderActiveLeaderboardTab();
     } catch (e) {
         console.error('Failed to load leaderboard:', e);
+    }
+}
+
+function renderActiveLeaderboardTab() {
+    leaderboardTabBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.lbTab === activeLeaderboardTab);
+    });
+    if (activeLeaderboardTab === 'rivalry') {
+        renderRivalryBoard(latestRivalries);
+    } else if (activeLeaderboardTab === 'moons') {
+        renderMoonBoard(latestRivalries);
+    } else {
+        renderLeaderboard(latestLeaderboard);
     }
 }
 
@@ -655,22 +700,142 @@ function renderLeaderboard(entries) {
         const rankSpan = document.createElement('span');
         rankSpan.className = 'lb-rank';
         rankSpan.textContent = medals[entry.rank - 1] || `#${entry.rank}`;
+        const tierSpan = document.createElement('span');
+        tierSpan.className = 'lb-tier';
+        tierSpan.textContent = entry.tier?.icon || '🥇';
         const nameSpan = document.createElement('span');
         nameSpan.className = 'lb-name';
-        nameSpan.textContent = entry.username;
+        const badgeIcons = (entry.cosmetics?.badges || []).slice(0, 2).join('');
+        nameSpan.textContent = badgeIcons ? `${entry.username} ${badgeIcons}` : entry.username;
         left.appendChild(rankSpan);
+        left.appendChild(tierSpan);
         left.appendChild(nameSpan);
 
         const right = document.createElement('span');
         right.className = 'lb-meta';
-        const moonStr = entry.shoot_moons > 0 ? ` · 🌙${entry.shoot_moons}` : '';
-        right.textContent = `${entry.wins}W/${entry.games_played}G (${entry.winRate}%)${moonStr}`;
+        const eloVal = entry.elo ?? 1200;
+        right.textContent = `${eloVal} · ${entry.wins}W/${entry.games_played}G (${entry.winRate}%)`;
 
         li.appendChild(left);
         li.appendChild(right);
         leaderboardListEl.appendChild(li);
     });
 }
+
+function renderRivalryBoard(data) {
+    leaderboardListEl.innerHTML = '';
+    const nemeses = data?.nemeses || [];
+    const feeders = data?.feeders || [];
+
+    if (!nemeses.length && !feeders.length) {
+        const li = document.createElement('li');
+        li.className = 'empty-state';
+        li.textContent = t('noRivalries');
+        leaderboardListEl.appendChild(li);
+        return;
+    }
+
+    if (nemeses.length) {
+        const hdr = document.createElement('li');
+        hdr.className = 'lb-section-header';
+        hdr.textContent = t('rivalryNemesisHeader');
+        leaderboardListEl.appendChild(hdr);
+
+        nemeses.slice(0, 5).forEach((row, idx) => {
+            const li = document.createElement('li');
+            const left = document.createElement('span');
+            left.className = 'lb-name';
+            left.textContent = `${idx + 1}. ${row.from_user} 😈→ ${row.to_user}`;
+            const right = document.createElement('span');
+            right.className = 'lb-meta';
+            right.textContent = `♠Q×${row.qs_fed} · ♥×${row.hearts_fed}`;
+            li.appendChild(left);
+            li.appendChild(right);
+            leaderboardListEl.appendChild(li);
+        });
+    }
+
+    if (feeders.length) {
+        const hdr2 = document.createElement('li');
+        hdr2.className = 'lb-section-header';
+        hdr2.textContent = t('rivalryFeederHeader');
+        leaderboardListEl.appendChild(hdr2);
+
+        feeders.slice(0, 4).forEach((row, idx) => {
+            const li = document.createElement('li');
+            const left = document.createElement('span');
+            left.className = 'lb-name';
+            left.textContent = `${idx + 1}. ${row.username}`;
+            const right = document.createElement('span');
+            right.className = 'lb-meta';
+            right.textContent = `♠Q×${row.total_qs} · ♥×${row.total_hearts}`;
+            li.appendChild(left);
+            li.appendChild(right);
+            leaderboardListEl.appendChild(li);
+        });
+    }
+}
+
+function renderMoonBoard(data) {
+    leaderboardListEl.innerHTML = '';
+    const shooters = data?.moonShooters || [];
+    const blockers = data?.moonBlockers || [];
+
+    if (!shooters.length && !blockers.length) {
+        const li = document.createElement('li');
+        li.className = 'empty-state';
+        li.textContent = t('noLeaderboard');
+        leaderboardListEl.appendChild(li);
+        return;
+    }
+
+    if (shooters.length) {
+        const hdr = document.createElement('li');
+        hdr.className = 'lb-section-header';
+        hdr.textContent = t('rivalryShooterHeader');
+        leaderboardListEl.appendChild(hdr);
+
+        shooters.slice(0, 5).forEach((row, idx) => {
+            const li = document.createElement('li');
+            const left = document.createElement('span');
+            left.className = 'lb-name';
+            left.textContent = `${idx + 1}. ${row.tier?.icon || '🌙'} ${row.username}`;
+            const right = document.createElement('span');
+            right.className = 'lb-meta';
+            right.textContent = `🌙×${row.shoot_moons} · ELO ${row.elo}`;
+            li.appendChild(left);
+            li.appendChild(right);
+            leaderboardListEl.appendChild(li);
+        });
+    }
+
+    if (blockers.length) {
+        const hdr2 = document.createElement('li');
+        hdr2.className = 'lb-section-header';
+        hdr2.textContent = t('rivalryBlockerHeader');
+        leaderboardListEl.appendChild(hdr2);
+
+        blockers.slice(0, 5).forEach((row, idx) => {
+            const li = document.createElement('li');
+            const left = document.createElement('span');
+            left.className = 'lb-name';
+            left.textContent = `${idx + 1}. ${row.username}`;
+            const right = document.createElement('span');
+            right.className = 'lb-meta';
+            right.textContent = `🏹×${row.total_blocked}`;
+            li.appendChild(left);
+            li.appendChild(right);
+            leaderboardListEl.appendChild(li);
+        });
+    }
+}
+
+leaderboardTabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+        activeLeaderboardTab = btn.dataset.lbTab || 'elo';
+        renderActiveLeaderboardTab();
+    });
+});
 
 refreshLeaderboardBtn.addEventListener('click', loadLeaderboard);
 
@@ -803,6 +968,13 @@ socket.on('roomState', (room) => {
 
 // --- Game Events ---
 socket.on('gameStarting', ({ countdown }) => {
+    scoreboardModal.classList.add('hidden');
+    hasClickedReadyNext = false;
+    if (readyNextBtn) {
+        readyNextBtn.disabled = false;
+        readyNextBtn.classList.remove('ready-done');
+        readyNextBtn.textContent = t('readyNextBtn');
+    }
     if (countdownInterval) clearInterval(countdownInterval);
     let remaining = Math.max(1, Math.round(Number(countdown) || 3));
     showNotification(`${remaining}...`, 1100);
@@ -815,6 +987,26 @@ socket.on('gameStarting', ({ countdown }) => {
             countdownInterval = null;
         }
     }, 1000);
+});
+
+socket.on('rivalryBanner', (payload) => {
+    if (!rivalryBanner || !payload) return;
+    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
+    rivalryBanner.textContent = isZh ? payload.textZh : payload.textEn;
+    rivalryBanner.classList.remove('hidden');
+    if (rivalryBannerTimer) clearTimeout(rivalryBannerTimer);
+    rivalryBannerTimer = setTimeout(() => {
+        rivalryBanner.classList.add('hidden');
+        rivalryBannerTimer = null;
+    }, 6800);
+});
+
+socket.on('roundReview', (review) => {
+    if (!review) return;
+    latestRoundReview = review;
+    if (Array.isArray(review.players) && review.players.length > 0) {
+        showToast(t('aiReviewToast', { round: review.round }), 'info');
+    }
 });
 
 socket.on('passedCardsReceived', (cards) => {
@@ -854,6 +1046,9 @@ socket.on('pauseChanged', ({ paused, by }) => {
 socket.on('gameState', (state) => {
     const prevTrickLen = latestGameState ? latestGameState.currentTrick.length : 0;
     latestGameState = state;
+    if (state.lastRoundReview) {
+        latestRoundReview = state.lastRoundReview;
+    }
     updateGameUI(state);
     renderHand();
 
@@ -932,27 +1127,190 @@ socket.on('climaxPlay', ({ type, playerName }) => {
     }
 });
 
-socket.on('gameOver', (results) => {
-    stopTurnTimerLoop();
-    if (window.HeartsSound) window.HeartsSound.playGameOver();
+function renderRoundReviewBox(container, review) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!review || !Array.isArray(review.players) || review.players.length === 0) {
+        container.classList.add('hidden');
+        return;
+    }
+
+    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
+    container.classList.remove('hidden');
+
+    const title = document.createElement('div');
+    title.className = 'review-title';
+    title.textContent = `${t('aiReviewTitle')} · ${t('roundLabel', { n: review.round })}`;
+    container.appendChild(title);
+
+    const accRow = document.createElement('div');
+    accRow.className = 'review-acc-row';
+    review.players.forEach(p => {
+        const chip = document.createElement('span');
+        chip.className = 'review-acc-chip';
+        const extras = [];
+        if (p.brilliancies > 0) extras.push(`!!×${p.brilliancies}`);
+        if (p.blunders > 0) extras.push(`??×${p.blunders}`);
+        chip.textContent = `${p.name}: ${p.accuracy}%${extras.length ? ` (${extras.join(' ')})` : ''}`;
+        accRow.appendChild(chip);
+    });
+    container.appendChild(accRow);
+
+    if (Array.isArray(review.keyMoments) && review.keyMoments.length > 0) {
+        const list = document.createElement('ul');
+        list.className = 'review-moments-list';
+        review.keyMoments.forEach(m => {
+            const li = document.createElement('li');
+            const tag = document.createElement('span');
+            tag.className = `review-tag ${m.tag === '!!' ? 'brilliant' : 'blunder'}`;
+            tag.textContent = m.tag;
+            li.appendChild(tag);
+            li.appendChild(document.createTextNode(isZh ? m.textZh : m.textEn));
+            list.appendChild(li);
+        });
+        container.appendChild(list);
+    }
+}
+
+function renderScoreboardModal(results, summary) {
+    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
     scoreListEl.innerHTML = '';
-    results.forEach(entry => {
+
+    const eloApplied = Boolean(summary?.eloApplied);
+    if (eloStatusNoteEl) {
+        if (summary && !eloApplied) {
+            eloStatusNoteEl.textContent = t('eloUnrankedNote');
+            eloStatusNoteEl.classList.remove('hidden');
+        } else {
+            eloStatusNoteEl.classList.add('hidden');
+        }
+    }
+
+    (results || []).forEach(entry => {
         const li = document.createElement('li');
+        li.className = 'settlement-row';
         if (entry.isWinner) li.classList.add('winner-row');
 
-        const left = document.createElement('span');
+        const left = document.createElement('div');
+        left.className = 'settlement-left';
+
+        const nameLine = document.createElement('div');
+        nameLine.className = 'settlement-name';
         const botTag = entry.isBot ? ' 🤖' : '';
-        left.textContent = `#${entry.rank} ${entry.name}${botTag}${entry.isWinner ? ' 🏆' : ''}`;
-        const right = document.createElement('span');
-        right.textContent = `${entry.score} pts`;
+        const tierIcon = !entry.isBot && entry.tier?.icon ? `${entry.tier.icon} ` : '';
+        nameLine.textContent = `#${entry.rank} ${tierIcon}${entry.name}${botTag}${entry.isWinner ? ' 🏆' : ''}`;
+        left.appendChild(nameLine);
+
+        if (entry.title) {
+            const badge = document.createElement('span');
+            badge.className = 'mvp-title-pill';
+            badge.textContent = `${entry.title.icon || ''} ${isZh ? entry.title.zh : entry.title.en}`;
+            left.appendChild(badge);
+        }
+
+        const right = document.createElement('div');
+        right.className = 'settlement-right';
+        const scoreEl = document.createElement('div');
+        scoreEl.className = 'settlement-score';
+        scoreEl.textContent = `${entry.score} ${isZh ? '分' : 'pts'}`;
+        right.appendChild(scoreEl);
+
+        if (eloApplied && !entry.isBot && typeof entry.eloAfter === 'number') {
+            const delta = Number(entry.eloDelta) || 0;
+            const eloEl = document.createElement('div');
+            eloEl.className = `elo-delta ${delta > 0 ? 'up' : (delta < 0 ? 'down' : 'flat')}`;
+            const sign = delta > 0 ? `+${delta}` : String(delta);
+            eloEl.textContent = `ELO ${entry.eloAfter} (${sign})`;
+            right.appendChild(eloEl);
+        }
 
         li.appendChild(left);
         li.appendChild(right);
         scoreListEl.appendChild(li);
     });
+
+    if (matchHighlightsEl) {
+        const highlights = summary?.highlights || [];
+        matchHighlightsEl.innerHTML = '';
+        if (highlights.length > 0) {
+            matchHighlightsEl.classList.remove('hidden');
+            const hTitle = document.createElement('div');
+            hTitle.className = 'highlights-title';
+            hTitle.textContent = t('highlightsTitle');
+            matchHighlightsEl.appendChild(hTitle);
+            highlights.forEach(item => {
+                const p = document.createElement('p');
+                p.className = 'highlight-line';
+                p.textContent = `• ${isZh ? item.textZh : item.textEn}`;
+                matchHighlightsEl.appendChild(p);
+            });
+        } else {
+            matchHighlightsEl.classList.add('hidden');
+        }
+    }
+
+    renderRoundReviewBox(matchReviewSummaryEl, summary?.lastRoundReview || latestRoundReview);
+
+    if (readyNextBtn) {
+        const isSpectator = myPlayerIndex === -1;
+        readyNextBtn.classList.toggle('hidden', isSpectator);
+        readyNextBtn.disabled = hasClickedReadyNext;
+        readyNextBtn.classList.toggle('ready-done', hasClickedReadyNext);
+        if (!hasClickedReadyNext) {
+            readyNextBtn.textContent = t('readyNextBtn');
+        }
+    }
+}
+
+socket.on('gameOver', (results) => {
+    stopTurnTimerLoop();
+    hasClickedReadyNext = false;
+    if (window.HeartsSound) window.HeartsSound.playGameOver();
+    latestMatchSummary = {
+        roomName: currentRoomState?.name || 'Hearts Room',
+        results,
+        highlights: [],
+        eloApplied: false,
+        lastRoundReview: latestRoundReview
+    };
+    renderScoreboardModal(results, latestMatchSummary);
     scoreboardModal.classList.remove('hidden');
     loadLeaderboard();
 });
+
+socket.on('matchSummary', (summary) => {
+    if (!summary) return;
+    latestMatchSummary = summary;
+    if (summary.lastRoundReview) latestRoundReview = summary.lastRoundReview;
+    renderScoreboardModal(summary.results, summary);
+    scoreboardModal.classList.remove('hidden');
+});
+
+socket.on('readyNextUpdate', ({ readyCount, totalPlayers }) => {
+    if (!readyNextBtn) return;
+    readyNextBtn.textContent = hasClickedReadyNext
+        ? t('readyNextDone', { ready: readyCount, total: totalPlayers })
+        : t('readyNextCount', { ready: readyCount, total: totalPlayers });
+});
+
+if (readyNextBtn) {
+    readyNextBtn.addEventListener('click', () => {
+        if (hasClickedReadyNext) return;
+        hasClickedReadyNext = true;
+        readyNextBtn.disabled = true;
+        readyNextBtn.classList.add('ready-done');
+        socket.emit('readyNextGame');
+    });
+}
+
+if (saveShareCardBtn) {
+    saveShareCardBtn.addEventListener('click', () => {
+        if (!latestMatchSummary || !window.HeartsShareCard) return;
+        const lang = window.HeartsI18n ? window.HeartsI18n.getLang() : 'en';
+        window.HeartsShareCard.downloadShareCard(latestMatchSummary, lang);
+        showToast(t('shareCardSaved'), 'success');
+    });
+}
 
 closeScoreBtn.addEventListener('click', () => {
     scoreboardModal.classList.add('hidden');
@@ -1155,6 +1513,8 @@ function renderRoundHistoryModal() {
         summaryList.appendChild(li);
     });
     roundHistorySummaryEl.appendChild(summaryList);
+
+    renderRoundReviewBox(roundReviewBoxEl, latestRoundReview || latestGameState.lastRoundReview);
 
     const history = latestGameState.roundHistory || [];
     if (history.length === 0) {
@@ -1566,7 +1926,13 @@ async function saveAvatarToServer(avatarData) {
 
 function renderProfileStats(stats) {
     profileStatsEl.innerHTML = '';
+    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
+    const eloVal = stats.elo ?? 1200;
+    const tierLabel = stats.tier
+        ? `${stats.tier.icon} ${isZh ? stats.tier.nameZh : stats.tier.nameEn}`
+        : '';
     const entries = [
+        ['ELO', `${eloVal}${tierLabel ? ` (${tierLabel})` : ''}`],
         ['Rank', `#${stats.rank ?? '-'}`],
         ['Wins', String(stats.wins ?? 0)],
         ['Games Played', String(stats.games_played ?? 0)],
@@ -1584,6 +1950,80 @@ function renderProfileStats(stats) {
     });
 }
 
+function renderProfileRivalries(user) {
+    if (!profileRivalrySectionEl) return;
+    profileRivalrySectionEl.innerHTML = '';
+    if (!user || myIsGuest) {
+        profileRivalrySectionEl.classList.add('hidden');
+        return;
+    }
+
+    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
+    const cardBackNames = {
+        classic: isZh ? '经典皇家蓝' : 'Classic Royal Blue',
+        crimson_royal: isZh ? '绯红礼赞 (5胜)' : 'Crimson Royal (5W)',
+        amethyst_queen: isZh ? '紫晶黑桃Q (15胜/10喂猪)' : 'Amethyst Queen',
+        starlight_gold: isZh ? '星辉鎏金 (5射月/1450分)' : 'Starlight Gold'
+    };
+    const frameNames = {
+        default: isZh ? '默认' : 'Default',
+        emerald: isZh ? '翡翠环 (3胜)' : 'Emerald Ring',
+        gold: isZh ? '荣耀金框 (10胜/1350分)' : 'Gold Frame',
+        grandmaster: isZh ? '宗师流光框 (1500分/10射月)' : 'Grandmaster Aura'
+    };
+
+    const cosmetics = user.cosmetics || { cardBack: 'classic', avatarFrame: 'default', badges: [] };
+    const cosBlock = document.createElement('div');
+    cosBlock.className = 'profile-cosmetics-card';
+    const cosTitle = document.createElement('div');
+    cosTitle.className = 'profile-sub-title';
+    cosTitle.textContent = t('profileCosmetics');
+    cosBlock.appendChild(cosTitle);
+
+    const cosRow = document.createElement('div');
+    cosRow.className = 'profile-cosmetics-row';
+    if (window.HeartsCardArt) {
+        const preview = document.createElement('span');
+        preview.className = 'cosmetic-cardback-preview';
+        preview.innerHTML = window.HeartsCardArt.getCardBackSvg('cosmetic-cb-svg', cosmetics.cardBack);
+        cosRow.appendChild(preview);
+    }
+    const meta = document.createElement('div');
+    meta.className = 'cosmetic-meta-text';
+    meta.textContent = `${t('cardBackLabel')}: ${cardBackNames[cosmetics.cardBack] || cosmetics.cardBack} · ${t('avatarFrameLabel')}: ${frameNames[cosmetics.avatarFrame] || cosmetics.avatarFrame}`;
+    cosRow.appendChild(meta);
+    cosBlock.appendChild(cosRow);
+    profileRivalrySectionEl.appendChild(cosBlock);
+
+    const riv = user.rivalries;
+    if (riv && ((riv.fedMostTo && riv.fedMostTo.length) || (riv.fedMostBy && riv.fedMostBy.length))) {
+        const rivBlock = document.createElement('div');
+        rivBlock.className = 'profile-rivalry-card';
+        const rTitle = document.createElement('div');
+        rTitle.className = 'profile-sub-title';
+        rTitle.textContent = t('profileRivalries');
+        rivBlock.appendChild(rTitle);
+
+        if (riv.fedMostTo && riv.fedMostTo.length) {
+            const top = riv.fedMostTo[0];
+            const p = document.createElement('div');
+            p.className = 'rivalry-line';
+            p.textContent = `😈 ${t('fedToLabel')}: ${top.opponent} (♠Q×${top.qs_fed}, ♥×${top.hearts_fed})`;
+            rivBlock.appendChild(p);
+        }
+        if (riv.fedMostBy && riv.fedMostBy.length) {
+            const top = riv.fedMostBy[0];
+            const p = document.createElement('div');
+            p.className = 'rivalry-line';
+            p.textContent = `🎯 ${t('fedByLabel')}: ${top.opponent} (♠Q×${top.qs_fed}, ♥×${top.hearts_fed})`;
+            rivBlock.appendChild(p);
+        }
+        profileRivalrySectionEl.appendChild(rivBlock);
+    }
+
+    profileRivalrySectionEl.classList.remove('hidden');
+}
+
 function renderMatchHistory(history) {
     matchHistoryListEl.innerHTML = '';
     if (!history || history.length === 0) {
@@ -1597,7 +2037,9 @@ function renderMatchHistory(history) {
         const li = document.createElement('li');
         const left = document.createElement('span');
         const moonTag = item.shot_moon ? ' 🌙' : '';
-        left.textContent = `#${item.rank} — ${item.score} pts${moonTag}`;
+        const eloDelta = Number(item.elo_change) || 0;
+        const eloTag = eloDelta !== 0 ? ` (${eloDelta > 0 ? `+${eloDelta}` : eloDelta} ELO)` : '';
+        left.textContent = `#${item.rank} — ${item.score} pts${moonTag}${eloTag}`;
 
         const right = document.createElement('span');
         right.textContent = item.match_date ? new Date(item.match_date).toLocaleString() : '';
@@ -1617,7 +2059,8 @@ async function showProfile() {
     if (myIsGuest) {
         guestProfileNote.classList.remove('hidden');
         profileAvatarWrapper.classList.add('hidden');
-        renderProfileStats({ rank: '-', wins: 0, games_played: 0, shoot_moons: 0, busts: 0 });
+        renderProfileStats({ rank: '-', wins: 0, games_played: 0, shoot_moons: 0, busts: 0, elo: 1200 });
+        renderProfileRivalries(null);
         renderMatchHistory([]);
         return;
     }
@@ -1644,9 +2087,12 @@ async function showProfile() {
                     wins: profileData.user.wins,
                     games_played: profileData.user.games_played,
                     shoot_moons: profileData.user.shoot_moons,
-                    busts: profileData.user.busts
+                    busts: profileData.user.busts,
+                    elo: profileData.user.elo,
+                    tier: profileData.user.tier
                 };
                 renderProfileStats(myStats);
+                renderProfileRivalries(profileData.user);
             }
         }
 
@@ -1943,6 +2389,11 @@ function renderSeats(players, gameState, roomInfo) {
         if (img.src !== nextSrc) {
             img.src = nextSrc;
         }
+        img.classList.remove('frame-emerald', 'frame-gold', 'frame-grandmaster');
+        const frameId = p.cosmetics?.avatarFrame;
+        if (frameId && frameId !== 'default') {
+            img.classList.add(`frame-${frameId}`);
+        }
 
         if (p.connected === false) {
             el.classList.add('disconnected');
@@ -1997,7 +2448,8 @@ function renderSeats(players, gameState, roomInfo) {
                     const icon = document.createElement('span');
                     icon.className = 'card-count-icon';
                     if (window.HeartsCardArt) {
-                        icon.innerHTML = window.HeartsCardArt.getCardBackSvg('card-count-svg');
+                        const cbStyle = p.cosmetics?.cardBack || 'classic';
+                        icon.innerHTML = window.HeartsCardArt.getCardBackSvg('card-count-svg', cbStyle);
                     }
                     const countSpan = document.createElement('span');
                     countSpan.textContent = String(p.cardCount);

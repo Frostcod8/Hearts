@@ -294,21 +294,68 @@
         return svg;
     }
 
-    function getCardBackSvg(className = 'card-back-svg') {
-        const blueId = nextUid('cbBlue');
+    const CARD_BACK_THEMES = {
+        classic: {
+            bg1: '#285194',
+            bg2: '#12274d',
+            border: '#c8b996',
+            trim: '#e4c26b',
+            centerFill: '#1a3769',
+            centerGem: '#f0d383',
+            stars: false
+        },
+        crimson_royal: {
+            bg1: '#8e1b2d',
+            bg2: '#420914',
+            border: '#dfbe75',
+            trim: '#f5d27b',
+            centerFill: '#5d0f1d',
+            centerGem: '#ffe082',
+            stars: false
+        },
+        amethyst_queen: {
+            bg1: '#5b2886',
+            bg2: '#230d3d',
+            border: '#d6b4f5',
+            trim: '#f0c969',
+            centerFill: '#341357',
+            centerGem: '#f6d365',
+            stars: true
+        },
+        starlight_gold: {
+            bg1: '#1e293b',
+            bg2: '#090d16',
+            border: '#f4ce6a',
+            trim: '#ffe082',
+            centerFill: '#111827',
+            centerGem: '#ffd54f',
+            stars: true
+        }
+    };
+
+    function getCardBackSvg(className = 'card-back-svg', styleId = 'classic') {
+        const theme = CARD_BACK_THEMES[styleId] || CARD_BACK_THEMES.classic;
+        const gradId = nextUid('cbGrad');
+        const starNodes = theme.stars
+            ? `<circle cx="11" cy="12" r="1.1" fill="${theme.trim}" opacity="0.9"/>
+               <circle cx="29" cy="12" r="1.1" fill="${theme.trim}" opacity="0.9"/>
+               <circle cx="11" cy="44" r="1.1" fill="${theme.trim}" opacity="0.9"/>
+               <circle cx="29" cy="44" r="1.1" fill="${theme.trim}" opacity="0.9"/>`
+            : '';
         return `<svg class="${className}" viewBox="0 0 40 56" aria-hidden="true">
             <defs>
-                <linearGradient id="${blueId}" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stop-color="#285194"/>
-                    <stop offset="100%" stop-color="#12274d"/>
+                <linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="${theme.bg1}"/>
+                    <stop offset="100%" stop-color="${theme.bg2}"/>
                 </linearGradient>
             </defs>
-            <rect x="1" y="1" width="38" height="54" rx="4.5" fill="#faf7ef" stroke="#c8b996" stroke-width="1"/>
-            <rect x="3.5" y="3.5" width="33" height="49" rx="2.8" fill="url(#${blueId})"/>
-            <rect x="6" y="6" width="28" height="44" rx="1.8" fill="none" stroke="#e4c26b" stroke-width="0.9" stroke-opacity="0.8"/>
-            <path d="M20 11 L30 28 L20 45 L10 28 Z" fill="none" stroke="#e4c26b" stroke-width="0.9" stroke-opacity="0.7"/>
-            <circle cx="20" cy="28" r="5" fill="#1a3769" stroke="#f0d383" stroke-width="1"/>
-            <path d="M20 24.5 L22.5 28 L20 31.5 L17.5 28 Z" fill="#f0d383"/>
+            <rect x="1" y="1" width="38" height="54" rx="4.5" fill="#faf7ef" stroke="${theme.border}" stroke-width="1"/>
+            <rect x="3.5" y="3.5" width="33" height="49" rx="2.8" fill="url(#${gradId})"/>
+            <rect x="6" y="6" width="28" height="44" rx="1.8" fill="none" stroke="${theme.trim}" stroke-width="0.9" stroke-opacity="0.85"/>
+            <path d="M20 11 L30 28 L20 45 L10 28 Z" fill="none" stroke="${theme.trim}" stroke-width="0.9" stroke-opacity="0.78"/>
+            ${starNodes}
+            <circle cx="20" cy="28" r="5" fill="${theme.centerFill}" stroke="${theme.centerGem}" stroke-width="1"/>
+            <path d="M20 24.5 L22.5 28 L20 31.5 L17.5 28 Z" fill="${theme.centerGem}"/>
         </svg>`;
     }
 

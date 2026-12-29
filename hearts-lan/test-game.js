@@ -690,6 +690,161 @@ async function testPrivatePasswordKickAndAutoPlay() {
     guestSocket.disconnect();
 }
 
+async function testPhase2EloRivalryReviewAndReadyNext() {
+    log('\n=== 测试7: Phase 2 ELO 天梯、恩怨录 API、AI 评棋、战报摘要与一键准备下一局 ===', 'blue');
+
+    // Verify /api/leaderboard returns ELO & tier, and /api/rivalries returns structured lists
+    const lbResp = await fetch(`${serverUrl}/api/leaderboard?sort=elo`);
+    const lbData = await lbResp.json();
+    check(
+        lbResp.status === 200 &&
+        Array.isArray(lbData.leaderboard) &&
+        lbData.leaderboard.length > 0 &&
+        typeof lbData.leaderboard[0].elo === 'number' &&
+        Boolean(lbData.leaderboard[0].tier?.id),
+        '排行榜 /api/leaderboard 返回 ELO 天梯分、段位与外观数据'
+    );
+
+    const rivResp = await fetch(`${serverUrl}/api/rivalries`);
+    const rivData = await rivResp.json();
+    check(
+        rivResp.status === 200 &&
+        Array.isArray(rivData.nemeses) &&
+        Array.isArray(rivData.feeders) &&
+        Array.isArray(rivData.moonBlockers) &&
+        Array.isArray(rivData.moonShooters),
+        '恩怨录接口 /api/rivalries 正常返回宿敌/喂猪/断月/射月榜'
+    );
+
+    // Verify 4-human match from test 4 updated ELO away from 1200, while solo-vs-AI user stayed at 1200
+    const p1Resp = await fetch(`${serverUrl}/api/profile/p1_match`);
+    const p1Data = await p1Resp.json();
+    const soloResp = await fetch(`${serverUrl}/api/profile/solo_human_vs_ai`);
+    const soloData = await soloResp.json();
+    check(
+        p1Resp.status === 200 &&
+        typeof p1Data.user.elo === 'number' &&
+        p1Data.user.elo !== 1200 &&
+        Boolean(p1Data.user.cosmetics?.cardBack),
+        '4真人对局正常更新 ELO 天梯分并解锁外观字段'
+    );
+    check(
+        soloResp.status === 200 && soloData.user.elo === 1200,
+        '单人打 AI 对局严格不计入 ELO（防刷分机制生效）'
+    );
+
+    // Verify rivalry_stats populated from 4-human match
+    const rivCountRow = await appInstance.db.get('SELECT COUNT(*) AS cnt FROM rivalry_stats');
+    check((rivCountRow?.cnt || 0) >= 6, '真人局结束后 rivalry_stats 恩怨关系入库');
+
+    // Run a 2-human + 2-AI quick match to test roundReview, matchSummary, and readyNextGame instant restart
+    const { token: tA } = await registerAndLogin('p2_alpha', 'password123');
+    const { token: tB } = await registerAndLogin('p2_beta', 'password123');
+    const sockA = await createTestClient(tA);
+    const sockB = await createTestClient(tB);
+
+    let sawRoundReview = false;
+    let sawMatchSummary = null;
+    let latestState = null;
+    const hands = { p2_alpha: [], p2_beta: [] };
+    const seatByUser = {};
+
+    sockA.on('yourHand', h => { hands.p2_alpha = h; });
+    sockB.on('yourHand', h => { hands.p2_beta = h; });
+    sockA.on('roundReview', rev => { if (rev && rev.round >= 1) sawRoundReview = true; });
+    sockA.on('matchSummary', sum => { sawMatchSummary = sum; });
+    sockA.on('gameState', gs => {
+        latestState = gs;
+        gs.players.forEach(p => { if (p) seatByUser[p.username] = p.id; });
+    });
+
+    const createdP = waitForEvent(sockA, 'roomCreated');
+    sockA.emit('createRoom', { name: 'Phase2 Arena', targetScore: 50 });
+    const roomId = await createdP;
+
+    const jA = waitForEvent(sockA, 'roomState');
+    sockA.emit('joinRoom', roomId);
+    await jA;
+
+    const jB = waitForEvent(sockB, 'roomState');
+    sockB.emit('joinRoom', roomId);
+    await jB;
+
+    sockA.emit('fillBots', roomId);
+
+    const passDeadline = Date.now() + 5000;
+    while (Date.now() < passDeadline) {
+        if (latestState?.gamePhase === 'passing' && hands.p2_alpha.length === 13 && hands.p2_beta.length === 13) break;
+        await wait(25);
+    }
+    sockA.emit('passCards', hands.p2_alpha.slice(0, 3));
+    sockB.emit('passCards', hands.p2_beta.slice(0, 3));
+
+    const playDeadline = Date.now() + 5000;
+    while (Date.now() < playDeadline) {
+        if (latestState?.gamePhase === 'playing') break;
+        await wait(25);
+    }
+
+    // Push scores to 42 so round 1 ends the 50-pt match
+    const liveRoom = appInstance.rooms[roomId];
+    liveRoom.players.forEach(p => { p.score = 42; });
+
+    sockA.on('shootTheMoonOption', () => sockA.emit('chooseMoonOption', 'add'));
+    sockB.on('shootTheMoonOption', () => sockB.emit('chooseMoonOption', 'add'));
+
+    const finishDeadline = Date.now() + 15000;
+    while (!sawMatchSummary && Date.now() < finishDeadline) {
+        if (latestState?.gamePhase === 'playing' && latestState.currentTrick.length < 4) {
+            for (const [uname, sock] of [['p2_alpha', sockA], ['p2_beta', sockB]]) {
+                if (latestState.currentTurn === seatByUser[uname] && hands[uname].length > 0) {
+                    const card = hands[uname].find(c => validatePlayCard({
+                        hand: hands[uname],
+                        card: c,
+                        currentTrick: latestState.currentTrick,
+                        heartsBroken: latestState.heartsBroken,
+                        tricksPlayed: latestState.tricksPlayed
+                    }).ok);
+                    if (card) {
+                        const prevLen = hands[uname].length;
+                        sock.emit('playCard', card);
+                        const wEnd = Date.now() + 400;
+                        while (hands[uname].length === prevLen && Date.now() < wEnd) await wait(15);
+                    }
+                }
+            }
+        }
+        await wait(20);
+    }
+
+    check(sawRoundReview, '回合结束服务端生成并广播 AI 毒舌评棋 (roundReview)');
+    check(
+        Boolean(sawMatchSummary) &&
+        sawMatchSummary.eloApplied === true &&
+        Array.isArray(sawMatchSummary.results) &&
+        sawMatchSummary.results.every(r => Boolean(r.title?.zh)),
+        '结算推送 matchSummary（含称号、名场面与 2+真人 ELO 变化）'
+    );
+
+    // Test readyNextGame instant restart (should fire gameStarting far sooner than 5000ms gameOverRestartDelayMs)
+    const restartStart = Date.now();
+    const startingP = waitForEvent(sockA, 'gameStarting', 2500);
+    const readyUpdateP = waitForEvent(sockA, 'readyNextUpdate', 2000);
+    sockA.emit('readyNextGame');
+    const readyUpd = await readyUpdateP;
+    check(readyUpd && readyUpd.humanReady === 1 && readyUpd.totalHumans === 2, '单人点击准备下一局广播 readyNextUpdate (1/2)');
+    sockB.emit('readyNextGame');
+    await startingP;
+    const elapsedMs = Date.now() - restartStart;
+    check(elapsedMs < 1800, `全员点击准备后跳过 5s 冷却瞬间开下一局 (${elapsedMs}ms)`);
+
+    sockA.emit('leaveRoom', roomId);
+    sockB.emit('leaveRoom', roomId);
+    await wait(100);
+    sockA.disconnect();
+    sockB.disconnect();
+}
+
 async function runAllTests() {
     log('========================================', 'cyan');
     log('   红心大战自动化集成测试', 'cyan');
@@ -720,6 +875,7 @@ async function runAllTests() {
         await testFullFourPlayerMatchAndReconnect();
         await testAiBotsGuestLeaderboardAndEmotes();
         await testPrivatePasswordKickAndAutoPlay();
+        await testPhase2EloRivalryReviewAndReadyNext();
     } catch (error) {
         failedTests++;
         log(`\n测试执行出错: ${error.stack || error.message}`, 'red');

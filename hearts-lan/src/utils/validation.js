@@ -78,6 +78,7 @@ function sanitizeUser(row) {
         wins: row.wins ?? 0,
         shoot_moons: row.shoot_moons ?? 0,
         busts: row.busts ?? 0,
+        elo: Number.isFinite(Number(row.elo)) ? Number(row.elo) : 1200,
         avatar: row.avatar ?? null
     };
 }

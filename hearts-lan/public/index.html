@@ -93,6 +93,11 @@
                     <h3 data-i18n="leaderboardTitle">🏆 Leaderboard</h3>
                     <button type="button" id="refresh-leaderboard-btn" class="ghost-btn" title="Refresh">↻</button>
                 </div>
+                <div class="leaderboard-tabs" id="leaderboard-tabs">
+                    <button type="button" class="lb-tab active" data-lb-tab="elo" data-i18n="lbTabElo">🏆 ELO</button>
+                    <button type="button" class="lb-tab" data-lb-tab="rivalry" data-i18n="lbTabRivalry">😈 Rivalry</button>
+                    <button type="button" class="lb-tab" data-lb-tab="moons" data-i18n="lbTabMoons">🌙 Moons</button>
+                </div>
                 <ul id="leaderboard-list"></ul>
             </div>
         </div>
@@ -118,6 +123,7 @@
             <h2 data-i18n="myProfile">My Profile</h2>
             <p id="guest-profile-note" class="guest-note hidden" data-i18n="guestNote">You are playing as a guest. Register an account to save your stats, match history, and custom avatar.</p>
             <div id="profile-stats"></div>
+            <div id="profile-rivalry-section" class="profile-rivalry-section hidden"></div>
 
             <div id="profile-avatar-wrapper">
                 <h3 data-i18n="avatarTitle">Avatar</h3>
@@ -203,6 +209,8 @@
             <div id="danmaku-lane" class="danmaku-lane" aria-live="polite"></div>
             <!-- Moon Threat Alert Pill -->
             <div id="moon-threat-banner" class="moon-threat-banner hidden"></div>
+            <!-- Pre-Match Nemesis / Rivalry Banner -->
+            <div id="rivalry-banner" class="rivalry-banner hidden"></div>
             <!-- Opponent Throw-Item Picker -->
             <div id="throw-picker" class="throw-picker hidden" role="menu">
                 <div id="throw-picker-title" class="throw-picker-title"></div>
@@ -343,6 +351,7 @@
             <div class="modal-content large">
                 <h2 data-i18n="scoreboardHistory">Scoreboard &amp; Round History</h2>
                 <div id="round-history-summary"></div>
+                <div id="round-review-box" class="round-review-box hidden"></div>
                 <div id="round-history-table-wrap"></div>
                 <button type="button" id="close-round-history-btn" data-i18n="close">Close</button>
             </div>
@@ -360,10 +369,17 @@
 
         <!-- Game Over Scoreboard Modal -->
         <div id="scoreboard" class="modal-overlay hidden">
-            <div class="modal-content">
+            <div class="modal-content large">
                 <h2 data-i18n="gameOverTitle">🏆 Game Over</h2>
+                <p id="elo-status-note" class="elo-status-note hidden"></p>
                 <ul id="score-list"></ul>
-                <button type="button" id="close-score" data-i18n="close">Close</button>
+                <div id="match-highlights" class="match-highlights hidden"></div>
+                <div id="match-review-summary" class="round-review-box hidden"></div>
+                <div class="scoreboard-actions">
+                    <button type="button" id="ready-next-btn" class="ready-next-btn" data-i18n="readyNextBtn">⚡ Ready Next Game</button>
+                    <button type="button" id="save-share-card-btn" class="share-card-btn" data-i18n="saveShareCard">📸 Save Report PNG</button>
+                    <button type="button" id="close-score" class="secondary-inline-btn" data-i18n="close">Close</button>
+                </div>
             </div>
         </div>
 
@@ -405,6 +421,7 @@
     <script src="sound.js"></script>
     <script src="cardArt.js"></script>
     <script src="avatars.js"></script>
+    <script src="shareCard.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

@@ -1,4 +1,6 @@
 const { createRoundMemory } = require('./ai');
+const { createMatchStats, computeCosmetics } = require('./rivalry');
+const { createRoundReviewLog } = require('./review');
 
 function createBotAvatar(bgTop, bgBottom, ringColor, svgInner) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${bgTop}"/><stop offset="100%" stop-color="${bgBottom}"/></linearGradient></defs><circle cx="50" cy="50" r="49" fill="url(#bg)"/><circle cx="50" cy="50" r="46" fill="none" stroke="${ringColor}" stroke-opacity="0.5" stroke-width="2"/>${svgInner}</svg>`;
@@ -58,6 +60,7 @@ class GameRoom {
         this.trickStarter = -1;
         this.currentTurn = -1;
         this.turnDeadline = null;
+        this.turnStartedAt = null;
         this.gamePhase = 'waiting';
         this.passDirection = 0;
         this.heartsBroken = false;
@@ -67,6 +70,10 @@ class GameRoom {
         this.moonThreat = null;
         this.roundMemory = createRoundMemory();
         this.roundHistory = [];
+        this.matchStats = createMatchStats();
+        this.roundReviewLog = createRoundReviewLog();
+        this.lastRoundReview = null;
+        this.readyNextSet = new Set();
 
         // Pause state
         this.paused = false;
@@ -260,6 +267,8 @@ class GameRoom {
             username,
             name: username,
             avatar,
+            elo: 1200,
+            cosmetics: computeCosmetics({ elo: 1200 }),
             isBot: false,
             isAutoPlay: false,
             hand: [],
@@ -291,12 +300,15 @@ class GameRoom {
 
         const targetSeat = emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
         const botId = `bot_${profile.name.toLowerCase().replace(/\s+/g, '_')}_${targetSeat}`;
+        const botElo = this.rules.aiDifficulty === 'casual' ? 1050 : 1250;
         const bot = {
             id: targetSeat,
             socketId: null,
             username: botId,
             name: profile.name,
             avatar: profile.avatar,
+            elo: botElo,
+            cosmetics: computeCosmetics({ elo: botElo }),
             isBot: true,
             isAutoPlay: false,
             hand: [],
@@ -336,6 +348,7 @@ class GameRoom {
         if (seatIndex === -1) return -1;
 
         this.players[seatIndex] = null;
+        this.readyNextSet.delete(username);
         if (this.hostId === username) {
             const nextHumanHost = this.players.find(p => p !== null && !p.isBot);
             this.hostId = nextHumanHost ? nextHumanHost.username : null;
@@ -351,6 +364,7 @@ class GameRoom {
         this.lastTrick = null;
         this.trickStarter = -1;
         this.currentTurn = -1;
+        this.turnStartedAt = null;
         this.gamePhase = 'waiting';
         this.passDirection = 0;
         this.heartsBroken = false;
@@ -360,6 +374,10 @@ class GameRoom {
         this.moonThreat = null;
         this.roundMemory = createRoundMemory();
         this.roundHistory = [];
+        this.matchStats = createMatchStats();
+        this.roundReviewLog = createRoundReviewLog();
+        this.lastRoundReview = null;
+        this.readyNextSet.clear();
 
         this.players.forEach(p => {
             if (!p) return;
@@ -399,6 +417,12 @@ class GameRoom {
             p.id = index;
             this.players[index] = p;
         });
+
+        this.matchStats = createMatchStats();
+        this.roundReviewLog = createRoundReviewLog();
+        this.lastRoundReview = null;
+        this.readyNextSet.clear();
+        this.turnStartedAt = null;
     }
 
     getSummary() {
@@ -429,12 +453,15 @@ class GameRoom {
                     score: p.score,
                     avatar: p.avatar,
                     username: p.username,
+                    elo: p.elo ?? 1200,
+                    cosmetics: p.cosmetics || null,
                     connected: p.connected,
                     isBot: Boolean(p.isBot),
                     isAutoPlay: Boolean(p.isAutoPlay)
                 }
                 : null)),
             botCount: this.botCount(),
+            readyNextUsers: Array.from(this.readyNextSet),
             status: this.status,
             paused: Boolean(this.paused)
         };
@@ -448,6 +475,8 @@ class GameRoom {
                     name: p.name,
                     avatar: p.avatar,
                     username: p.username,
+                    elo: p.elo ?? 1200,
+                    cosmetics: p.cosmetics || null,
                     score: p.score,
                     roundScore: p.roundScore,
                     hasPassed: Boolean(p.passedCards),
@@ -471,7 +500,9 @@ class GameRoom {
             roundNumber: this.roundNumber,
             tricksPlayed: this.tricksPlayed,
             rules: this.rules,
-            roundHistory: this.roundHistory
+            roundHistory: this.roundHistory,
+            lastRoundReview: this.lastRoundReview,
+            readyNextCount: this.readyNextSet.size
         };
     }
 }

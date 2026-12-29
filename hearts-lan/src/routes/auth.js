@@ -8,6 +8,10 @@ const {
     validateAvatar,
     sanitizeUser
 } = require('../utils/validation');
+const {
+    getEloTier,
+    computeCosmetics
+} = require('../game/rivalry');
 
 function createRateLimiter({ windowMs, max }) {
     const hits = new Map();
@@ -169,30 +173,114 @@ function createAuthRouter({ db, config, onAvatarUpdated }) {
 
     router.get('/leaderboard', async (req, res) => {
         try {
+            const sort = req.query.sort === 'wins'
+                ? 'wins'
+                : (req.query.sort === 'moons' ? 'moons' : 'elo');
+            const orderClause = sort === 'wins'
+                ? 'wins DESC, COALESCE(elo, 1200) DESC, games_played ASC'
+                : (sort === 'moons'
+                    ? 'shoot_moons DESC, COALESCE(elo, 1200) DESC, wins DESC'
+                    : 'COALESCE(elo, 1200) DESC, wins DESC, games_played ASC');
+
             const rows = await db.all(
-                `SELECT username, wins, games_played, shoot_moons, busts, avatar
+                `SELECT username, wins, games_played, shoot_moons, busts, avatar, COALESCE(elo, 1200) AS elo
                  FROM users
                  WHERE games_played > 0
-                 ORDER BY wins DESC, shoot_moons DESC, games_played ASC
-                 LIMIT 10`
+                 ORDER BY ${orderClause}
+                 LIMIT 15`
             );
 
-            const leaderboard = rows.map((row, index) => ({
-                rank: index + 1,
-                username: row.username,
-                wins: row.wins,
-                games_played: row.games_played,
-                shoot_moons: row.shoot_moons,
-                busts: row.busts,
-                winRate: row.games_played > 0
-                    ? Math.round((row.wins / row.games_played) * 100)
-                    : 0,
-                avatar: row.avatar || null
-            }));
+            const rivalryAggRows = await db.all(
+                `SELECT from_user, SUM(qs_fed) AS qs_fed_total, SUM(moon_blocked) AS moon_blocked_total
+                 FROM rivalry_stats
+                 GROUP BY from_user`
+            ).catch(() => []);
+            const rivalryMap = new Map();
+            rivalryAggRows.forEach(r => rivalryMap.set(r.from_user, r));
 
-            return res.json({ leaderboard });
+            const leaderboard = rows.map((row, index) => {
+                const riv = rivalryMap.get(row.username) || {};
+                const elo = Number.isFinite(Number(row.elo)) ? Number(row.elo) : 1200;
+                const cosmetics = computeCosmetics({
+                    wins: row.wins,
+                    shoot_moons: row.shoot_moons,
+                    elo,
+                    qs_fed_total: riv.qs_fed_total || 0,
+                    moon_blocked_total: riv.moon_blocked_total || 0
+                });
+                return {
+                    rank: index + 1,
+                    username: row.username,
+                    wins: row.wins,
+                    games_played: row.games_played,
+                    shoot_moons: row.shoot_moons,
+                    busts: row.busts,
+                    elo,
+                    tier: getEloTier(elo),
+                    cosmetics,
+                    winRate: row.games_played > 0
+                        ? Math.round((row.wins / row.games_played) * 100)
+                        : 0,
+                    avatar: row.avatar || null
+                };
+            });
+
+            return res.json({ leaderboard, sort });
         } catch (err) {
             console.error('[ERROR] /api/leaderboard:', err.message);
+            return res.status(500).json({ error: 'Database error' });
+        }
+    });
+
+    router.get('/rivalries', async (req, res) => {
+        try {
+            const nemeses = await db.all(
+                `SELECT from_user, to_user, qs_fed, hearts_fed, moon_blocked, matches_together
+                 FROM rivalry_stats
+                 WHERE qs_fed > 0 OR hearts_fed > 0
+                 ORDER BY qs_fed DESC, hearts_fed DESC, matches_together DESC
+                 LIMIT 8`
+            );
+
+            const feeders = await db.all(
+                `SELECT r.from_user AS username, SUM(r.qs_fed) AS total_qs, SUM(r.hearts_fed) AS total_hearts, u.avatar
+                 FROM rivalry_stats r
+                 LEFT JOIN users u ON u.username = r.from_user
+                 GROUP BY r.from_user
+                 HAVING total_qs > 0
+                 ORDER BY total_qs DESC, total_hearts DESC
+                 LIMIT 6`
+            );
+
+            const moonBlockers = await db.all(
+                `SELECT r.from_user AS username, SUM(r.moon_blocked) AS total_blocked, u.avatar
+                 FROM rivalry_stats r
+                 LEFT JOIN users u ON u.username = r.from_user
+                 GROUP BY r.from_user
+                 HAVING total_blocked > 0
+                 ORDER BY total_blocked DESC
+                 LIMIT 6`
+            );
+
+            const moonShooters = await db.all(
+                `SELECT username, shoot_moons, wins, COALESCE(elo, 1200) AS elo, avatar
+                 FROM users
+                 WHERE shoot_moons > 0
+                 ORDER BY shoot_moons DESC, COALESCE(elo, 1200) DESC
+                 LIMIT 6`
+            );
+
+            return res.json({
+                nemeses,
+                feeders,
+                moonBlockers,
+                moonShooters: moonShooters.map(row => ({
+                    ...row,
+                    tier: getEloTier(row.elo)
+                }))
+            });
+        } catch (err) {
+            console.error('[ERROR] /api/rivalries:', err.message);
             return res.status(500).json({ error: 'Database error' });
         }
     });
@@ -201,7 +289,7 @@ function createAuthRouter({ db, config, onAvatarUpdated }) {
         try {
             const cleanUsername = typeof req.params.username === 'string' ? req.params.username.trim() : '';
             const row = await db.get(
-                'SELECT id, username, games_played, wins, shoot_moons, busts, avatar FROM users WHERE username = ?',
+                'SELECT id, username, games_played, wins, shoot_moons, busts, avatar, COALESCE(elo, 1200) AS elo FROM users WHERE username = ?',
                 [cleanUsername]
             );
             if (!row) {
@@ -209,14 +297,55 @@ function createAuthRouter({ db, config, onAvatarUpdated }) {
             }
 
             const rankRow = await db.get(
-                'SELECT COUNT(*) + 1 AS rank FROM users WHERE wins > ?',
-                [row.wins]
+                'SELECT COUNT(*) + 1 AS rank FROM users WHERE COALESCE(elo, 1200) > ?',
+                [row.elo]
             );
+
+            const [fedMostTo, fedMostBy, agg] = await Promise.all([
+                db.all(
+                    `SELECT to_user AS opponent, qs_fed, hearts_fed, moon_blocked, matches_together
+                     FROM rivalry_stats
+                     WHERE from_user = ? AND (qs_fed > 0 OR hearts_fed > 0 OR moon_blocked > 0)
+                     ORDER BY qs_fed DESC, hearts_fed DESC
+                     LIMIT 3`,
+                    [cleanUsername]
+                ),
+                db.all(
+                    `SELECT from_user AS opponent, qs_fed, hearts_fed, moon_blocked, matches_together
+                     FROM rivalry_stats
+                     WHERE to_user = ? AND (qs_fed > 0 OR hearts_fed > 0 OR moon_blocked > 0)
+                     ORDER BY qs_fed DESC, hearts_fed DESC
+                     LIMIT 3`,
+                    [cleanUsername]
+                ),
+                db.get(
+                    `SELECT COALESCE(SUM(qs_fed), 0) AS qs_fed_total, COALESCE(SUM(moon_blocked), 0) AS moon_blocked_total
+                     FROM rivalry_stats
+                     WHERE from_user = ?`,
+                    [cleanUsername]
+                )
+            ]);
+
+            const cosmetics = computeCosmetics({
+                wins: row.wins,
+                shoot_moons: row.shoot_moons,
+                elo: row.elo,
+                qs_fed_total: agg?.qs_fed_total || 0,
+                moon_blocked_total: agg?.moon_blocked_total || 0
+            });
 
             return res.json({
                 user: {
                     ...sanitizeUser(row),
-                    rank: rankRow ? rankRow.rank : '-'
+                    rank: rankRow ? rankRow.rank : '-',
+                    tier: getEloTier(row.elo),
+                    cosmetics,
+                    rivalries: {
+                        fedMostTo,
+                        fedMostBy,
+                        qsFedTotal: agg?.qs_fed_total || 0,
+                        moonBlockedTotal: agg?.moon_blocked_total || 0
+                    }
                 }
             });
         } catch (err) {
@@ -262,7 +391,7 @@ function createAuthRouter({ db, config, onAvatarUpdated }) {
         try {
             const cleanUsername = typeof req.params.username === 'string' ? req.params.username.trim() : '';
             const rows = await db.all(
-                'SELECT id, username, match_date, score, rank, shot_moon FROM match_history WHERE username = ? ORDER BY match_date DESC, id DESC LIMIT 20',
+                'SELECT id, username, match_date, score, rank, shot_moon, COALESCE(elo_change, 0) AS elo_change FROM match_history WHERE username = ? ORDER BY match_date DESC, id DESC LIMIT 20',
                 [cleanUsername]
             );
             return res.json({ history: rows });
