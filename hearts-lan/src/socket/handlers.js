@@ -21,14 +21,13 @@ const {
     chooseMoonOption
 } = require('../game/ai');
 
-const ALLOWED_EMOTES = new Set([
-    '👍 Nice!',
-    '😱 Watch out!',
-    '😈 Q♠ Incoming',
-    '⚡ Hurry up!',
-    '🌙 Shoot the Moon!',
-    '😂 GG'
-]);
+const {
+    ALLOWED_EMOTES,
+    ALLOWED_ITEMS,
+    evaluateMoonThreat,
+    detectClimaxPlay,
+    sanitizeDanmaku
+} = require('../game/social');
 
 function logError(context, error, details = {}) {
     console.error(`[ERROR] ${context}:`, error?.message || error, details);
@@ -310,6 +309,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         room.heartsBroken = false;
         room.tricksPlayed = 0;
         room.moonShooterId = null;
+        room.moonThreat = null;
         room.roundMemory = createRoundMemory();
 
         for (let i = 0; i < 52; i++) {
@@ -391,6 +391,21 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         room.currentTrick.push({ playerId: player.id, card: playedCard });
         recordPlayInMemory(room.roundMemory, player.id, playedCard, leadSuit);
 
+        const climaxType = detectClimaxPlay({
+            card: playedCard,
+            leadSuit,
+            tricksPlayed: room.tricksPlayed,
+            moonThreat: room.moonThreat
+        });
+        if (climaxType) {
+            io.to(room.id).emit('climaxPlay', {
+                type: climaxType,
+                playerId: player.id,
+                playerName: player.name,
+                card: playedCard
+            });
+        }
+
         if (playedCard.suit === 'H' && !room.heartsBroken) {
             room.heartsBroken = true;
             io.to(room.id).emit('effect', { type: 'heartsBroken' });
@@ -450,6 +465,17 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     winnerName: winner.name,
                     points: netPoints
                 };
+
+                const prevThreat = room.moonThreat;
+                const nextThreat = evaluateMoonThreat(room.players);
+                room.moonThreat = nextThreat;
+                if (prevThreat && !nextThreat && winnerId !== prevThreat.seatId && penaltyPoints > 0) {
+                    io.to(room.id).emit('moonBlocked', {
+                        blockerId: winnerId,
+                        blockerName: winner.name,
+                        targetName: prevThreat.name
+                    });
+                }
 
                 io.to(room.id).emit('trickResolved', {
                     winnerId,
@@ -1096,6 +1122,57 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 });
             } catch (error) {
                 logError('sendEmote', error, { username });
+            }
+        });
+
+        socket.on('throwItem', ({ targetSeat, item } = {}) => {
+            try {
+                if (typeof item !== 'string' || !ALLOWED_ITEMS.has(item)) return;
+                const seatNum = Number(targetSeat);
+                if (!Number.isInteger(seatNum) || seatNum < 0 || seatNum > 3) return;
+
+                const now = Date.now();
+                if (socket.lastThrowAt && now - socket.lastThrowAt < 2500) return;
+
+                const { room, player } = findRoomAndPlayerBySocket(socket.id);
+                if (!room || !player) return;
+                if (seatNum === player.id || !room.players[seatNum]) return;
+
+                socket.lastThrowAt = now;
+                io.to(room.id).emit('itemThrown', {
+                    fromSeat: player.id,
+                    fromName: player.name,
+                    targetSeat: seatNum,
+                    targetName: room.players[seatNum].name,
+                    item
+                });
+            } catch (error) {
+                logError('throwItem', error, { username, targetSeat, item });
+            }
+        });
+
+        socket.on('sendDanmaku', (rawText) => {
+            try {
+                const cleanText = sanitizeDanmaku(rawText, 24);
+                if (!cleanText) return;
+
+                const now = Date.now();
+                if (socket.lastDanmakuAt && now - socket.lastDanmakuAt < 2000) return;
+
+                const activeRoomId = Array.from(socket.rooms).find(r => typeof r === 'string' && r.startsWith('room_'));
+                if (!activeRoomId || !rooms[activeRoomId]) return;
+
+                const room = rooms[activeRoomId];
+                const seated = room.findPlayerBySocketId(socket.id);
+                socket.lastDanmakuAt = now;
+
+                io.to(room.id).emit('danmaku', {
+                    sender: seated ? seated.name : username,
+                    text: cleanText,
+                    isSpectator: !seated
+                });
+            } catch (error) {
+                logError('sendDanmaku', error, { username });
             }
         });
 

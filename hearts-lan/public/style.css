@@ -31,6 +31,30 @@
     --bg-felt: var(--felt-noise), var(--felt-weave), radial-gradient(ellipse 78% 68% at 50% 44%, var(--felt-center) 0%, var(--felt-mid) 56%, var(--felt-edge) 100%);
 }
 
+body[data-theme="midnight"] {
+    --felt-center: hsl(218, 52%, 23%);
+    --felt-mid: hsl(222, 54%, 15%);
+    --felt-edge: hsl(226, 60%, 8%);
+    --glass-dark: rgba(8, 17, 34, 0.68);
+    --glass-dark-strong: rgba(6, 13, 28, 0.84);
+}
+
+body[data-theme="burgundy"] {
+    --felt-center: hsl(348, 48%, 24%);
+    --felt-mid: hsl(346, 52%, 16%);
+    --felt-edge: hsl(345, 58%, 9%);
+    --glass-dark: rgba(30, 8, 14, 0.66);
+    --glass-dark-strong: rgba(24, 6, 11, 0.82);
+}
+
+body[data-theme="slate"] {
+    --felt-center: hsl(212, 16%, 24%);
+    --felt-mid: hsl(214, 18%, 17%);
+    --felt-edge: hsl(216, 22%, 10%);
+    --glass-dark: rgba(16, 20, 26, 0.68);
+    --glass-dark-strong: rgba(12, 15, 20, 0.84);
+}
+
 * {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
@@ -1063,6 +1087,251 @@ button:disabled {
 .felt-corner.bl { bottom: 20px; left: 32px; }
 .felt-corner.br { bottom: 20px; right: 32px; }
 
+/* Theme & Sound Appearance Popover */
+.appearance-wrapper {
+    position: relative;
+}
+
+.appearance-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    width: 224px;
+    background: #fffdf9;
+    color: var(--ink);
+    border-radius: 13px;
+    padding: 11px 12px;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(230, 190, 96, 0.42);
+    z-index: 80;
+    animation: modalRise 0.16s ease-out;
+}
+
+.appearance-section-label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #5d6660;
+    margin-bottom: 6px;
+}
+
+.theme-swatches {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.theme-swatch {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px !important;
+    background: #f4efe4 !important;
+    color: var(--ink) !important;
+    border: 1.5px solid #e1d8c6 !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    cursor: pointer;
+}
+
+.theme-swatch.active {
+    border-color: #1e6c3f !important;
+    background: #e5f3ea !important;
+}
+
+.swatch-dot {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    border: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+.swatch-emerald { background: #1c5c39; }
+.swatch-midnight { background: #1d3560; }
+.swatch-burgundy { background: #641e2c; }
+.swatch-slate { background: #363f4b; }
+
+.sound-pack-row {
+    display: flex;
+    gap: 6px;
+}
+
+.sound-pack-btn {
+    flex: 1;
+    padding: 6px 8px !important;
+    background: #f4efe4 !important;
+    color: var(--ink) !important;
+    border: 1.5px solid #e1d8c6 !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    cursor: pointer;
+}
+
+.sound-pack-btn.active {
+    background: #1e6c3f !important;
+    color: white !important;
+    border-color: #165230 !important;
+}
+
+/* Top Safe-Zone Danmaku Lane */
+.danmaku-lane {
+    position: absolute;
+    top: 6px;
+    left: 0;
+    right: 0;
+    height: 44px;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 22;
+}
+
+.danmaku-item {
+    position: absolute;
+    left: 100%;
+    white-space: nowrap;
+    background: rgba(8, 22, 14, 0.74);
+    border: 1px solid rgba(235, 204, 128, 0.34);
+    color: #fffdf7;
+    padding: 3px 11px;
+    border-radius: 14px;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+    will-change: transform;
+}
+
+.danmaku-sender {
+    color: var(--brass-bright);
+    margin-right: 5px;
+}
+
+/* Moon Threat Lunar Aura & Banner */
+.table-felt-inlay.moon-threat-active {
+    border-color: rgba(167, 210, 255, 0.65);
+    box-shadow:
+        inset 0 0 90px rgba(30, 64, 140, 0.34),
+        0 0 26px rgba(147, 197, 253, 0.24);
+}
+
+.moon-threat-banner {
+    position: absolute;
+    top: 126px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: linear-gradient(135deg, rgba(18, 35, 74, 0.92), rgba(34, 24, 68, 0.92));
+    border: 1px solid rgba(165, 208, 255, 0.6);
+    color: #e0f2fe;
+    padding: 5px 14px;
+    border-radius: 18px;
+    font-size: 12.5px;
+    font-weight: 800;
+    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+    z-index: 20;
+    pointer-events: none;
+    animation: modalRise 0.24s ease-out;
+}
+
+/* 0.5s Climax Spotlight (Q♠ Blind-Snipe / Decisive Moon Trick) */
+.table.climax-spotlight::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 18;
+    background: radial-gradient(circle at 50% 44%, transparent 18%, rgba(5, 10, 18, 0.52) 82%);
+    animation: climaxFlash 0.55s ease-out forwards;
+}
+
+@keyframes climaxFlash {
+    0% { opacity: 0; }
+    24% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+/* Opponent Throw-Item Picker & Projectiles */
+.player-area:not(.bottom) .avatar-container.throw-target {
+    cursor: pointer;
+}
+
+.player-area:not(.bottom) .avatar-container.throw-target:hover {
+    border-color: rgba(245, 197, 66, 0.65);
+    transform: translateY(-1px);
+}
+
+.throw-picker {
+    position: absolute;
+    background: #fffdf9;
+    color: var(--ink);
+    border-radius: 14px;
+    padding: 8px 10px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(230, 190, 96, 0.45);
+    z-index: 65;
+    animation: modalRise 0.16s ease-out;
+}
+
+.throw-picker-title {
+    font-size: 11px;
+    font-weight: 800;
+    color: #5b645e;
+    text-align: center;
+    margin-bottom: 6px;
+    white-space: nowrap;
+}
+
+.throw-picker-btns {
+    display: flex;
+    gap: 6px;
+}
+
+.throw-item-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    border: 1px solid #e4dccb;
+    background: #f5f1e7;
+    font-size: 22px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.throw-item-btn:hover {
+    background: #e5f3ea;
+    transform: scale(1.12);
+}
+
+.throw-projectile {
+    position: fixed;
+    font-size: 30px;
+    line-height: 1;
+    pointer-events: none;
+    z-index: 2600;
+    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+}
+
+.throw-burst {
+    position: fixed;
+    font-size: 26px;
+    line-height: 1;
+    pointer-events: none;
+    z-index: 2601;
+    animation: throwBurstPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes throwBurstPop {
+    0% { opacity: 1; transform: translate(-50%, -50%) scale(0.6); }
+    45% { opacity: 1; transform: translate(-50%, -50%) scale(1.45); }
+    100% { opacity: 0; transform: translate(-50%, -70%) scale(1.8); }
+}
+
 /* Waiting Room Host Panel */
 #bot-controls-bar {
     position: absolute;
@@ -1827,11 +2096,20 @@ button:disabled {
     border-radius: 14px;
     padding: 9px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(230, 190, 96, 0.35);
-    display: grid;
-    grid-template-columns: repeat(2, minmax(132px, 1fr));
-    gap: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(304px, 92vw);
     z-index: 60;
     animation: modalRise 0.18s ease-out;
+}
+
+.emote-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(124px, 1fr));
+    gap: 6px;
+    max-height: 208px;
+    overflow-y: auto;
 }
 
 .emote-option {
@@ -1839,18 +2117,55 @@ button:disabled {
     color: var(--ink);
     border: 1px solid #e6dfd1;
     border-radius: 8px;
-    padding: 8px 9px;
+    padding: 7px 8px;
     cursor: pointer;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 700;
     text-align: left;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: background 0.14s ease, transform 0.12s ease;
 }
 
 .emote-option:hover {
     background: #e4f2e7;
     transform: translateY(-1px);
+}
+
+.danmaku-form {
+    display: flex;
+    gap: 6px;
+    border-top: 1px solid #ebe4d7;
+    padding-top: 8px;
+}
+
+#danmaku-input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 9px;
+    border: 1.5px solid #d9d0be;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--ink);
+    background: #ffffff;
+}
+
+#danmaku-input:focus {
+    outline: none;
+    border-color: #1e6c3f;
+}
+
+#danmaku-send-btn {
+    padding: 7px 11px;
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(180deg, #1e6c3f 0%, #144d2c 100%);
+    color: white;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
 }
 
 /* ============================================================
@@ -2419,15 +2734,29 @@ button:disabled {
     }
 
     #emote-picker {
-        grid-template-columns: repeat(2, minmax(126px, 1fr));
-        max-width: 92vw;
+        width: min(296px, 92vw);
         right: -6px;
-        gap: 6px;
+    }
+
+    .emote-grid {
+        grid-template-columns: repeat(2, minmax(118px, 1fr));
+        gap: 5px;
     }
 
     .emote-option {
-        font-size: 12px;
-        padding: 7px 6px;
+        font-size: 11.5px;
+        padding: 6px 6px;
+    }
+
+    .moon-threat-banner {
+        top: 96px;
+        font-size: 11.5px;
+        padding: 4px 10px;
+    }
+
+    .appearance-popover {
+        left: auto;
+        right: -40px;
     }
 }
 

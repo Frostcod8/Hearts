@@ -89,7 +89,25 @@
             resumeGameBtn: '▶ Resume Game',
             pausedToast: '⏸ {name} paused the game',
             resumedToast: '▶ {name} resumed the game',
-            gamePausedHint: 'Game is paused'
+            gamePausedHint: 'Game is paused',
+            appearanceTitle: 'Table Theme & Sound',
+            themeLabel: 'Table Theme',
+            themeEmerald: 'Emerald',
+            themeMidnight: 'Midnight',
+            themeBurgundy: 'Burgundy',
+            themeSlate: 'Slate',
+            soundPackLabel: 'Sound Style',
+            soundClassic: 'Classic',
+            soundArcade: '8-Bit',
+            moonThreatBanner: '🌙 Moon Alert: {name} has {points} pts!',
+            moonBlockedToast: '🛡️ {blocker} stopped {target}\'s Shoot the Moon!',
+            climaxQsSnipe: '🎯 {name} blind-sniped Q♠!',
+            climaxMoon: '🌙 Decisive Shoot-the-Moon trick!',
+            danmakuPlaceholder: 'Send top-bar chat (max 24 chars)...',
+            danmakuSend: 'Send',
+            spectatorTag: 'Spectator',
+            throwHintTitle: 'Send prop to {name}',
+            throwCooldown: 'Wait a moment before throwing again'
         },
         zh: {
             appTitle: '♠ 红心大战 ♥',
@@ -180,7 +198,25 @@
             resumeGameBtn: '▶ 继续游戏',
             pausedToast: '⏸ {name} 暂停了游戏',
             resumedToast: '▶ {name} 恢复了游戏',
-            gamePausedHint: '游戏已暂停'
+            gamePausedHint: '游戏已暂停',
+            appearanceTitle: '牌桌主题 & 音效',
+            themeLabel: '牌桌配色',
+            themeEmerald: '翡翠呢绒',
+            themeMidnight: '深夜蓝',
+            themeBurgundy: '复古酒红',
+            themeSlate: '极简深灰',
+            soundPackLabel: '音效风格',
+            soundClassic: '清脆现代',
+            soundArcade: '8-Bit 复古',
+            moonThreatBanner: '🌙 射月预警：{name} 已揽 {points} 分，快断月！',
+            moonBlockedToast: '🛡️ {blocker} 挺身而出，成功打断 {target} 的射月！',
+            climaxQsSnipe: '🎯 {name} 跨花色盲狙黑桃 Q！',
+            climaxMoon: '🌙 射月决胜时刻！',
+            danmakuPlaceholder: '发一条顶部轻弹幕（≤24字）...',
+            danmakuSend: '发送',
+            spectatorTag: '观战',
+            throwHintTitle: '给 {name} 扔个道具',
+            throwCooldown: '慢点儿扔，冷却中...'
         }
     };
 

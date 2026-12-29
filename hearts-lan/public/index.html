@@ -148,6 +148,35 @@
                 <button type="button" id="scores-modal-btn" data-i18n="scores" title="View round-by-round scores">Scores</button>
                 <button type="button" id="last-trick-btn" data-i18n="lastTrick" disabled title="View previous trick">Last Trick</button>
                 <button type="button" id="pause-btn" class="hidden" data-i18n="pauseBtn" title="Pause / Resume game">⏸ Pause</button>
+                <div class="appearance-wrapper">
+                    <button type="button" id="appearance-btn" title="Theme & Sound">🎨</button>
+                    <div id="appearance-popover" class="appearance-popover hidden">
+                        <div class="appearance-section-label" data-i18n="themeLabel">Table Theme</div>
+                        <div class="theme-swatches">
+                            <button type="button" class="theme-swatch" data-theme-choice="emerald">
+                                <span class="swatch-dot swatch-emerald"></span>
+                                <span data-i18n="themeEmerald">Emerald</span>
+                            </button>
+                            <button type="button" class="theme-swatch" data-theme-choice="midnight">
+                                <span class="swatch-dot swatch-midnight"></span>
+                                <span data-i18n="themeMidnight">Midnight</span>
+                            </button>
+                            <button type="button" class="theme-swatch" data-theme-choice="burgundy">
+                                <span class="swatch-dot swatch-burgundy"></span>
+                                <span data-i18n="themeBurgundy">Burgundy</span>
+                            </button>
+                            <button type="button" class="theme-swatch" data-theme-choice="slate">
+                                <span class="swatch-dot swatch-slate"></span>
+                                <span data-i18n="themeSlate">Slate</span>
+                            </button>
+                        </div>
+                        <div class="appearance-section-label" data-i18n="soundPackLabel">Sound Style</div>
+                        <div class="sound-pack-row">
+                            <button type="button" class="sound-pack-btn" data-sound-pack="classic" data-i18n="soundClassic">Classic</button>
+                            <button type="button" class="sound-pack-btn" data-sound-pack="arcade" data-i18n="soundArcade">8-Bit</button>
+                        </div>
+                    </div>
+                </div>
                 <button type="button" id="mute-btn" title="Toggle sound">🔊</button>
                 <button type="button" class="lang-toggle-btn">中文</button>
                 <button type="button" id="in-game-profile-btn" data-i18n="profile">Profile</button>
@@ -169,6 +198,20 @@
                 <span class="felt-corner tr">♥</span>
                 <span class="felt-corner bl">♣</span>
                 <span class="felt-corner br">♦</span>
+            </div>
+            <!-- Top Safe-Zone Danmaku Lane -->
+            <div id="danmaku-lane" class="danmaku-lane" aria-live="polite"></div>
+            <!-- Moon Threat Alert Pill -->
+            <div id="moon-threat-banner" class="moon-threat-banner hidden"></div>
+            <!-- Opponent Throw-Item Picker -->
+            <div id="throw-picker" class="throw-picker hidden" role="menu">
+                <div id="throw-picker-title" class="throw-picker-title"></div>
+                <div class="throw-picker-btns">
+                    <button type="button" class="throw-item-btn" data-item="flower" title="Flower">💐</button>
+                    <button type="button" class="throw-item-btn" data-item="tomato" title="Tomato">🍅</button>
+                    <button type="button" class="throw-item-btn" data-item="bomb" title="Q♠ Bomb">💣</button>
+                    <button type="button" class="throw-item-btn" data-item="cheers" title="Cheers">🍻</button>
+                </div>
             </div>
             <!-- Pass Arrow -->
             <div id="pass-arrow" class="hidden">➤</div>
@@ -266,14 +309,26 @@
                         <button type="button" id="pass-btn" class="hidden" disabled>Pass Selected (0/3)</button>
                         <button type="button" id="autoplay-toggle-btn" class="hidden" data-i18n="autoPlayBtn">🤖 Auto</button>
                         <div class="emote-wrapper">
-                            <button type="button" id="emote-toggle-btn" title="Quick emotes">💬</button>
+                            <button type="button" id="emote-toggle-btn" title="Quick emotes & chat">💬</button>
                             <div id="emote-picker" class="hidden">
-                                <button type="button" class="emote-option" data-emote="👍 Nice!">👍 Nice!</button>
-                                <button type="button" class="emote-option" data-emote="😱 Watch out!">😱 Watch out!</button>
-                                <button type="button" class="emote-option" data-emote="😈 Q♠ Incoming">😈 Q♠ Incoming</button>
-                                <button type="button" class="emote-option" data-emote="⚡ Hurry up!">⚡ Hurry up!</button>
-                                <button type="button" class="emote-option" data-emote="🌙 Shoot the Moon!">🌙 Shoot the Moon!</button>
-                                <button type="button" class="emote-option" data-emote="😂 GG">😂 GG</button>
+                                <div class="emote-grid">
+                                    <button type="button" class="emote-option" data-emote="👍 Nice!">👍 Nice!</button>
+                                    <button type="button" class="emote-option" data-emote="😱 Watch out!">😱 Watch out!</button>
+                                    <button type="button" class="emote-option" data-emote="😈 Q♠ Incoming">😈 Q♠ Incoming</button>
+                                    <button type="button" class="emote-option" data-emote="⚡ Hurry up!">⚡ Hurry up!</button>
+                                    <button type="button" class="emote-option" data-emote="🌙 Shoot the Moon!">🌙 Shoot Moon!</button>
+                                    <button type="button" class="emote-option" data-emote="😂 GG">😂 GG</button>
+                                    <button type="button" class="emote-option" data-emote="🛡️ Stop the Moon!">🛡️ 快断月!</button>
+                                    <button type="button" class="emote-option" data-emote="🙏 Spare me Q♠!">🙏 求放过♠Q</button>
+                                    <button type="button" class="emote-option" data-emote="🐷 Precision Q♠!">🐷 精准喂猪</button>
+                                    <button type="button" class="emote-option" data-emote="🃏 Void in Clubs!">🃏 没草花了</button>
+                                    <button type="button" class="emote-option" data-emote="💐 Thanks boss!">💐 谢谢老板</button>
+                                    <button type="button" class="emote-option" data-emote="🔥 Going all in!">🔥 冲就完了</button>
+                                </div>
+                                <form id="danmaku-form" class="danmaku-form">
+                                    <input type="text" id="danmaku-input" data-i18n-placeholder="danmakuPlaceholder" placeholder="Send top-bar chat (max 24 chars)..." maxlength="24" autocomplete="off">
+                                    <button type="submit" id="danmaku-send-btn" data-i18n="danmakuSend">Send</button>
+                                </form>
                             </div>
                         </div>
                     </div>

@@ -279,4 +279,39 @@ describe('Validation & GameRoom', () => {
 
         room.clearTimers();
     });
+
+    it('detects moon threats, climax Q♠ snipes, and sanitizes danmaku safely', () => {
+        const {
+            evaluateMoonThreat,
+            detectClimaxPlay,
+            sanitizeDanmaku
+        } = require('../src/game/social');
+
+        const threat = evaluateMoonThreat([
+            { id: 0, name: 'A', penaltyPoints: 18 },
+            { id: 1, name: 'B', penaltyPoints: 0 },
+            { id: 2, name: 'C', penaltyPoints: 0 },
+            { id: 3, name: 'D', penaltyPoints: 0 }
+        ]);
+        assert.deepEqual(threat, { seatId: 0, name: 'A', points: 18 });
+
+        const blocked = evaluateMoonThreat([
+            { id: 0, name: 'A', penaltyPoints: 18 },
+            { id: 1, name: 'B', penaltyPoints: 1 },
+            { id: 2, name: 'C', penaltyPoints: 0 },
+            { id: 3, name: 'D', penaltyPoints: 0 }
+        ]);
+        assert.equal(blocked, null);
+
+        assert.equal(
+            detectClimaxPlay({ card: { suit: 'S', rank: 'Q' }, leadSuit: 'C', tricksPlayed: 6, moonThreat: null }),
+            'qsSnipe'
+        );
+        assert.equal(
+            detectClimaxPlay({ card: { suit: 'H', rank: 'K' }, leadSuit: 'H', tricksPlayed: 10, moonThreat: { seatId: 0, points: 25 } }),
+            'moonClimax'
+        );
+        assert.equal(sanitizeDanmaku('  hello \n  world  ', 10), 'hello worl');
+        assert.equal(sanitizeDanmaku('   '), '');
+    });
 });
