@@ -1484,6 +1484,7 @@ function renderHand() {
         clearArmedCard();
     }
 
+    let playableOrder = 0;
     myHandData.forEach(card => {
         const cardEl = createCardElement(card);
         const key = cardKey(card);
@@ -1501,6 +1502,8 @@ function renderHand() {
             const check = evaluateCardLegality(card);
             if (check.ok) {
                 cardEl.classList.add('card-playable');
+                cardEl.style.setProperty('--shimmer-delay', `${(playableOrder * 0.18).toFixed(2)}s`);
+                playableOrder += 1;
                 if (armedCardKey === key) {
                     cardEl.classList.add('card-armed');
                 }

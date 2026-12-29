@@ -656,15 +656,21 @@ body {
 }
 
 #turn-banner.my-turn {
-    background: #ffca28;
+    background: linear-gradient(135deg, #fff176 0%, #ffb300 100%);
     color: #1b1b1b;
-    box-shadow: 0 0 12px rgba(255, 202, 40, 0.65);
-    animation: turnPulse 1.4s ease-in-out infinite;
+    box-shadow: 0 0 14px rgba(255, 213, 79, 0.78), 0 0 28px rgba(255, 179, 0, 0.35);
+    animation: turnPulse 1.6s ease-in-out infinite;
 }
 
 @keyframes turnPulse {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.04); }
+    0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 12px rgba(255, 213, 79, 0.65), 0 0 22px rgba(255, 179, 0, 0.25);
+    }
+    50% {
+        transform: scale(1.04);
+        box-shadow: 0 0 18px rgba(255, 238, 88, 0.95), 0 0 34px rgba(255, 193, 7, 0.48);
+    }
 }
 
 #hearts-broken-badge {
@@ -871,8 +877,18 @@ body {
 }
 
 .active-turn .avatar-img {
-    border-color: #ffeb3b;
-    box-shadow: 0 0 16px #ffeb3b;
+    border-color: #ffe082;
+    box-shadow: 0 0 0 3px rgba(255, 224, 130, 0.4), 0 0 18px rgba(255, 213, 79, 0.85);
+    animation: avatarTurnGlow 1.8s ease-in-out infinite;
+}
+
+@keyframes avatarTurnGlow {
+    0%, 100% {
+        box-shadow: 0 0 0 2px rgba(255, 224, 130, 0.35), 0 0 14px rgba(255, 213, 79, 0.7);
+    }
+    50% {
+        box-shadow: 0 0 0 5px rgba(255, 238, 130, 0.55), 0 0 24px rgba(255, 213, 79, 1);
+    }
 }
 
 .disconnected .avatar-img {
@@ -1031,9 +1047,9 @@ body {
 .card {
     width: var(--card-width);
     height: var(--card-height);
-    background: white;
-    border-radius: 8px;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+    background: linear-gradient(165deg, #ffffff 0%, #fbf9f4 68%, #f1ede2 100%);
+    border-radius: 10px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 3px 8px rgba(0, 0, 0, 0.32);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -1041,14 +1057,26 @@ body {
     font-weight: bold;
     font-size: 17px;
     cursor: pointer;
-    transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease, filter 0.18s ease;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 0.24s ease,
+                filter 0.24s ease,
+                border-color 0.24s ease;
     position: relative;
     flex-shrink: 0;
-    border: 1px solid #d5d5d5;
+    border: 1px solid #d4cfc2;
+    overflow: hidden;
+    z-index: 2;
 }
 
-.card.red { color: #d32f2f; }
-.card.black { color: #212121; }
+.card.red { color: #c62828; }
+.card.black { color: #1a1d20; }
+
+.card .corner-top,
+.card .corner-bottom,
+.card .center-suit {
+    position: relative;
+    z-index: 2;
+}
 
 .card .corner-top { align-self: flex-start; line-height: 1.05; }
 .card .corner-bottom { align-self: flex-end; transform: rotate(180deg); line-height: 1.05; }
@@ -1062,51 +1090,161 @@ body {
 
 /* Legal Card Highlighting States */
 .my-hand .card.card-playable {
-    transform: translateY(-8px);
-    box-shadow: 0 0 0 2px #ffd54f, 0 6px 14px rgba(0, 0, 0, 0.35);
-    border-color: #ffca28;
+    transform: translateY(-14px);
+    border-color: #ffe082;
+    z-index: 8;
+    animation: playableCardGlow 2.2s ease-in-out infinite;
+}
+
+.my-hand .card.card-playable::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, rgba(255, 213, 79, 0.25), #fff9c4, #ffd54f, rgba(255, 213, 79, 0.25));
+    z-index: 3;
+    pointer-events: none;
+}
+
+.my-hand .card.card-playable::after {
+    content: '';
+    position: absolute;
+    top: -40%;
+    left: -130%;
+    width: 75%;
+    height: 180%;
+    background: linear-gradient(
+        112deg,
+        transparent 0%,
+        rgba(255, 249, 196, 0.15) 35%,
+        rgba(255, 255, 255, 0.72) 50%,
+        rgba(255, 224, 102, 0.22) 65%,
+        transparent 100%
+    );
+    transform: skewX(-18deg);
+    animation: cardShimmer 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    animation-delay: var(--shimmer-delay, 0s);
+    z-index: 3;
+    pointer-events: none;
+}
+
+@keyframes playableCardGlow {
+    0%, 100% {
+        box-shadow:
+            inset 0 0 10px rgba(255, 215, 64, 0.18),
+            0 0 0 2px rgba(255, 224, 102, 0.95),
+            0 0 14px rgba(255, 202, 40, 0.62),
+            0 0 28px rgba(255, 179, 0, 0.26),
+            0 12px 20px rgba(0, 0, 0, 0.42);
+    }
+    50% {
+        box-shadow:
+            inset 0 0 14px rgba(255, 235, 130, 0.3),
+            0 0 0 2.5px rgba(255, 245, 157, 1),
+            0 0 22px rgba(255, 213, 79, 0.88),
+            0 0 40px rgba(255, 193, 7, 0.42),
+            0 14px 24px rgba(0, 0, 0, 0.48);
+    }
+}
+
+@keyframes cardShimmer {
+    0%, 58% { left: -130%; opacity: 0; }
+    64% { opacity: 1; }
+    88% { left: 160%; opacity: 0.95; }
+    100% { left: 160%; opacity: 0; }
 }
 
 .my-hand .card.card-playable:hover {
-    transform: translateY(-18px);
-    box-shadow: 0 0 0 3px #ffeb3b, 0 10px 20px rgba(0, 0, 0, 0.42);
-    z-index: 15;
+    transform: translateY(-24px) scale(1.06);
+    border-color: #fff59d;
+    box-shadow:
+        inset 0 0 16px rgba(255, 241, 118, 0.35),
+        0 0 0 2.5px #fff59d,
+        0 0 24px rgba(255, 224, 102, 0.95),
+        0 0 44px rgba(255, 193, 7, 0.5),
+        0 18px 28px rgba(0, 0, 0, 0.52);
+    animation: none;
+    z-index: 30;
 }
 
 .my-hand .card.card-armed {
-    transform: translateY(-24px) !important;
-    box-shadow: 0 0 0 3px #69f0ae, 0 10px 22px rgba(0, 0, 0, 0.48) !important;
-    border-color: #00e676 !important;
-    z-index: 20 !important;
+    transform: translateY(-28px) scale(1.07) !important;
+    border-color: #69f0ae !important;
+    box-shadow:
+        inset 0 0 16px rgba(105, 240, 174, 0.28),
+        0 0 0 2.5px #69f0ae,
+        0 0 22px rgba(0, 230, 118, 0.85),
+        0 0 42px rgba(0, 200, 83, 0.42),
+        0 18px 28px rgba(0, 0, 0, 0.52) !important;
+    animation: none !important;
+    z-index: 40 !important;
+}
+
+.my-hand .card.card-armed::before {
+    background: linear-gradient(90deg, rgba(105, 240, 174, 0.3), #b9f6ca, #00e676, rgba(105, 240, 174, 0.3));
 }
 
 .my-hand .card.card-disabled {
-    opacity: 0.42;
-    filter: grayscale(45%) brightness(0.85);
+    opacity: 1;
+    background: linear-gradient(165deg, #c2cac4 0%, #a5b0a8 100%);
+    border-color: rgba(34, 52, 38, 0.52);
+    filter: brightness(0.72) saturate(0.32);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.36);
     cursor: not-allowed;
-    transform: none;
+    transform: translateY(4px);
+    z-index: 1;
 }
 
 .my-hand .card.card-disabled:hover {
-    transform: none;
-    z-index: auto;
+    transform: translateY(4px);
+    z-index: 1;
 }
 
 .my-hand .card.card-locked {
-    opacity: 0.55;
+    opacity: 1;
+    filter: brightness(0.82) saturate(0.55);
     cursor: default;
 }
 
 .my-hand .card.card-selectable:hover {
-    transform: translateY(-12px);
-    z-index: 12;
+    transform: translateY(-14px) scale(1.03);
+    box-shadow: 0 0 0 2px rgba(129, 212, 250, 0.8), 0 10px 20px rgba(0, 0, 0, 0.38);
+    z-index: 20;
 }
 
 .my-hand .card.selected {
-    transform: translateY(-22px) !important;
-    box-shadow: 0 0 0 3px #2196f3, 0 8px 18px rgba(0, 0, 0, 0.4);
-    border-color: #2196f3;
-    z-index: 14;
+    transform: translateY(-24px) scale(1.04) !important;
+    border-color: #4fc3f7;
+    box-shadow:
+        inset 0 0 14px rgba(79, 195, 247, 0.25),
+        0 0 0 2.5px #4fc3f7,
+        0 0 18px rgba(41, 182, 246, 0.8),
+        0 0 34px rgba(2, 136, 209, 0.35),
+        0 16px 24px rgba(0, 0, 0, 0.45);
+    z-index: 25;
+}
+
+.my-hand .card.selected::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, rgba(79, 195, 247, 0.25), #b3e5fc, #29b6f6, rgba(79, 195, 247, 0.25));
+    z-index: 3;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .my-hand .card.card-playable,
+    .my-hand .card.card-playable::after,
+    .active-turn .avatar-img,
+    #turn-banner.my-turn {
+        animation: none !important;
+    }
 }
 
 /* My Hand */
@@ -1115,8 +1253,8 @@ body {
     justify-content: center;
     align-items: flex-end;
     max-width: 100%;
-    padding-top: 24px;
-    min-height: calc(var(--card-height) + 26px);
+    padding-top: 34px;
+    min-height: calc(var(--card-height) + 38px);
 }
 
 .my-hand .card {
