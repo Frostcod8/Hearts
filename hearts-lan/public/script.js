@@ -120,6 +120,18 @@ const heartBreakEffectEl = document.getElementById('heart-break-effect');
 const emoteToggleBtn = document.getElementById('emote-toggle-btn');
 const emotePicker = document.getElementById('emote-picker');
 const emoteOptions = document.querySelectorAll('.emote-option');
+const danmakuForm = document.getElementById('danmaku-form');
+const danmakuInput = document.getElementById('danmaku-input');
+const danmakuLane = document.getElementById('danmaku-lane');
+const moonThreatBanner = document.getElementById('moon-threat-banner');
+const feltInlayEl = document.querySelector('.table-felt-inlay');
+const throwPicker = document.getElementById('throw-picker');
+const throwPickerTitle = document.getElementById('throw-picker-title');
+const throwItemBtns = document.querySelectorAll('.throw-item-btn');
+const appearanceBtn = document.getElementById('appearance-btn');
+const appearancePopover = document.getElementById('appearance-popover');
+const themeSwatchBtns = document.querySelectorAll('.theme-swatch');
+const soundPackBtns = document.querySelectorAll('.sound-pack-btn');
 const langToggleBtns = document.querySelectorAll('.lang-toggle-btn');
 
 // State
@@ -149,9 +161,12 @@ let pendingPasswordRoomId = null;
 let pendingInviteRoomId = new URLSearchParams(window.location.search).get('room');
 let wasMyTurn = false;
 let shouldAnimateDeal = false;
+let pendingThrowSeat = null;
+let danmakuTrackToggle = 0;
 let effectTimer = null;
 let moonTimer = null;
 let tableShakeTimer = null;
+let climaxTimer = null;
 let notificationTimer = null;
 let countdownInterval = null;
 let turnTimerInterval = null;
@@ -468,6 +483,12 @@ function resetLocalGameUI() {
     roundHistoryModal.classList.add('hidden');
     lastTrickModal.classList.add('hidden');
     emotePicker.classList.add('hidden');
+    if (throwPicker) throwPicker.classList.add('hidden');
+    if (appearancePopover) appearancePopover.classList.add('hidden');
+    if (moonThreatBanner) moonThreatBanner.classList.add('hidden');
+    if (feltInlayEl) feltInlayEl.classList.remove('moon-threat-active');
+    if (danmakuLane) danmakuLane.innerHTML = '';
+    pendingThrowSeat = null;
     document.getElementById('my-score').textContent = 'Score: 0';
 
     ['player-me', 'player-left', 'player-top', 'player-right'].forEach(posId => {
@@ -888,6 +909,29 @@ socket.on('playerEmote', ({ playerId, emote }) => {
     }, 2800));
 });
 
+socket.on('itemThrown', ({ fromSeat, targetSeat, item }) => {
+    animateThrownItem(fromSeat, targetSeat, item);
+});
+
+socket.on('danmaku', ({ sender, text, isSpectator }) => {
+    spawnDanmaku(sender, text, isSpectator);
+});
+
+socket.on('moonBlocked', ({ blockerName, targetName }) => {
+    if (window.HeartsSound) window.HeartsSound.playMoonBlocked();
+    showToast(t('moonBlockedToast', { blocker: blockerName, target: targetName }), 'success');
+});
+
+socket.on('climaxPlay', ({ type, playerName }) => {
+    triggerClimaxSpotlight();
+    if (window.HeartsSound) window.HeartsSound.playClimax();
+    if (type === 'qsSnipe') {
+        showToast(t('climaxQsSnipe', { name: playerName }), 'warning');
+    } else if (type === 'moonClimax') {
+        showToast(t('climaxMoon'), 'info');
+    }
+});
+
 socket.on('gameOver', (results) => {
     stopTurnTimerLoop();
     if (window.HeartsSound) window.HeartsSound.playGameOver();
@@ -1187,9 +1231,204 @@ lastTrickModal.addEventListener('click', (event) => {
     if (event.target === lastTrickModal) lastTrickModal.classList.add('hidden');
 });
 
-// --- Emotes ---
+// --- Appearance (Tabletop Themes & Sound Packs) ---
+function applyTableTheme(themeName) {
+    const valid = ['emerald', 'midnight', 'burgundy', 'slate'];
+    const chosen = valid.includes(themeName) ? themeName : 'emerald';
+    if (chosen === 'emerald') {
+        document.body.removeAttribute('data-theme');
+    } else {
+        document.body.dataset.theme = chosen;
+    }
+    localStorage.setItem('hearts_theme', chosen);
+    themeSwatchBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.themeChoice === chosen);
+    });
+}
+
+function syncSoundPackUI() {
+    const activePack = window.HeartsSound ? window.HeartsSound.getPack() : 'classic';
+    soundPackBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.soundPack === activePack);
+    });
+}
+
+applyTableTheme(localStorage.getItem('hearts_theme') || 'emerald');
+syncSoundPackUI();
+
+if (appearanceBtn && appearancePopover) {
+    appearanceBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        emotePicker.classList.add('hidden');
+        if (throwPicker) throwPicker.classList.add('hidden');
+        appearancePopover.classList.toggle('hidden');
+    });
+
+    themeSwatchBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            applyTableTheme(btn.dataset.themeChoice);
+        });
+    });
+
+    soundPackBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (window.HeartsSound) {
+                window.HeartsSound.setPack(btn.dataset.soundPack);
+                syncSoundPackUI();
+            }
+        });
+    });
+}
+
+// --- Emotes, Top Danmaku & Throw-Item Props ---
+const THROW_ICONS = {
+    flower: { fly: '💐', burst: '🌸✨', react: 'bonus-react' },
+    tomato: { fly: '🍅', burst: '💥🍅', react: 'hit-react' },
+    bomb: { fly: '💣', burst: '💥♠️', react: 'hit-react' },
+    cheers: { fly: '🍻', burst: '✨🥂', react: 'bonus-react' }
+};
+
+function openThrowPickerForSeat(seatIndex, playerName, anchorEl) {
+    if (!throwPicker || !tableEl || myPlayerIndex === -1 || seatIndex === myPlayerIndex) return;
+    pendingThrowSeat = seatIndex;
+    throwPickerTitle.textContent = t('throwHintTitle', { name: playerName });
+    throwPicker.classList.remove('hidden');
+
+    const tableRect = tableEl.getBoundingClientRect();
+    const anchorRect = anchorEl.getBoundingClientRect();
+    const pickerWidth = throwPicker.offsetWidth || 216;
+    const pickerHeight = throwPicker.offsetHeight || 82;
+
+    let left = (anchorRect.left - tableRect.left) + (anchorRect.width / 2) - (pickerWidth / 2);
+    let top = (anchorRect.bottom - tableRect.top) + 8;
+    if (top + pickerHeight > tableRect.height - 14) {
+        top = (anchorRect.top - tableRect.top) - pickerHeight - 8;
+    }
+    left = Math.max(10, Math.min(tableRect.width - pickerWidth - 10, left));
+    top = Math.max(10, top);
+
+    throwPicker.style.left = `${Math.round(left)}px`;
+    throwPicker.style.top = `${Math.round(top)}px`;
+}
+
+function animateThrownItem(fromSeat, targetSeat, item) {
+    const spec = THROW_ICONS[item] || THROW_ICONS.flower;
+    const fromEl = document.getElementById(getPositionId(fromSeat));
+    const targetEl = document.getElementById(getPositionId(targetSeat));
+    const fromAnchor = fromEl ? (fromEl.querySelector('.avatar-img') || fromEl) : null;
+    const targetAnchor = targetEl ? (targetEl.querySelector('.avatar-img') || targetEl) : null;
+    if (!fromAnchor || !targetAnchor) return;
+
+    const r1 = fromAnchor.getBoundingClientRect();
+    const r2 = targetAnchor.getBoundingClientRect();
+    const sx = r1.left + r1.width / 2;
+    const sy = r1.top + r1.height / 2;
+    const ex = r2.left + r2.width / 2;
+    const ey = r2.top + r2.height / 2;
+    const mx = (sx + ex) / 2;
+    const my = Math.min(sy, ey) - 68;
+
+    const proj = document.createElement('div');
+    proj.className = 'throw-projectile';
+    proj.textContent = spec.fly;
+    proj.style.left = '0px';
+    proj.style.top = '0px';
+    document.body.appendChild(proj);
+
+    const onImpact = () => {
+        proj.remove();
+        if (window.HeartsSound) window.HeartsSound.playThrowItem(item);
+        triggerSeatReaction(targetSeat, spec.react);
+        if (item === 'bomb') triggerTableShake();
+
+        const burst = document.createElement('div');
+        burst.className = 'throw-burst';
+        burst.textContent = spec.burst;
+        burst.style.left = `${ex}px`;
+        burst.style.top = `${ey}px`;
+        document.body.appendChild(burst);
+        setTimeout(() => burst.remove(), 580);
+    };
+
+    if (typeof proj.animate === 'function') {
+        const anim = proj.animate([
+            { transform: `translate(${sx - 15}px, ${sy - 15}px) scale(0.75) rotate(0deg)`, opacity: 0.9 },
+            { transform: `translate(${mx - 15}px, ${my - 15}px) scale(1.22) rotate(180deg)`, opacity: 1, offset: 0.5 },
+            { transform: `translate(${ex - 15}px, ${ey - 15}px) scale(1.05) rotate(360deg)`, opacity: 1 }
+        ], {
+            duration: 520,
+            easing: 'cubic-bezier(0.25, 0.46, 0.45, 0.94)'
+        });
+        anim.onfinish = onImpact;
+    } else {
+        onImpact();
+    }
+}
+
+function spawnDanmaku(sender, text, isSpectator) {
+    if (!danmakuLane || !text) return;
+    const pill = document.createElement('div');
+    pill.className = 'danmaku-item';
+    const track = danmakuTrackToggle % 2;
+    danmakuTrackToggle += 1;
+    pill.style.top = track === 0 ? '2px' : '22px';
+
+    const senderSpan = document.createElement('span');
+    senderSpan.className = 'danmaku-sender';
+    senderSpan.textContent = isSpectator ? `[${t('spectatorTag')}] ${sender}:` : `${sender}:`;
+    pill.appendChild(senderSpan);
+    pill.appendChild(document.createTextNode(text));
+    danmakuLane.appendChild(pill);
+
+    const laneWidth = danmakuLane.offsetWidth || window.innerWidth;
+    const itemWidth = pill.offsetWidth || 160;
+    const totalDist = laneWidth + itemWidth + 40;
+    const duration = Math.max(5200, Math.min(8200, totalDist * 5.2));
+
+    if (typeof pill.animate === 'function') {
+        const anim = pill.animate([
+            { transform: 'translateX(0px)' },
+            { transform: `translateX(-${totalDist}px)` }
+        ], {
+            duration,
+            easing: 'linear'
+        });
+        anim.onfinish = () => pill.remove();
+    } else {
+        setTimeout(() => pill.remove(), 4000);
+    }
+}
+
+function triggerClimaxSpotlight() {
+    if (!tableEl) return;
+    if (climaxTimer) clearTimeout(climaxTimer);
+    tableEl.classList.remove('climax-spotlight');
+    void tableEl.offsetWidth;
+    tableEl.classList.add('climax-spotlight');
+    climaxTimer = setTimeout(() => {
+        tableEl.classList.remove('climax-spotlight');
+        climaxTimer = null;
+    }, 580);
+}
+
+throwItemBtns.forEach(btn => {
+    btn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (pendingThrowSeat === null) return;
+        if (!checkOperationCooldown('throwItem', 2500)) {
+            showToast(t('throwCooldown'), 'info');
+            return;
+        }
+        socket.emit('throwItem', { targetSeat: pendingThrowSeat, item: btn.dataset.item });
+        throwPicker.classList.add('hidden');
+        pendingThrowSeat = null;
+    });
+});
+
 emoteToggleBtn.addEventListener('click', (event) => {
     event.stopPropagation();
+    if (appearancePopover) appearancePopover.classList.add('hidden');
+    if (throwPicker) throwPicker.classList.add('hidden');
     emotePicker.classList.toggle('hidden');
 });
 
@@ -1201,9 +1440,28 @@ emoteOptions.forEach(btn => {
     });
 });
 
+if (danmakuForm && danmakuInput) {
+    danmakuForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const text = danmakuInput.value.trim();
+        if (!text) return;
+        if (!checkOperationCooldown('danmaku', 2000)) return;
+        socket.emit('sendDanmaku', text);
+        danmakuInput.value = '';
+        emotePicker.classList.add('hidden');
+    });
+}
+
 document.addEventListener('click', (event) => {
     if (!emotePicker.classList.contains('hidden') && !emotePicker.contains(event.target) && event.target !== emoteToggleBtn) {
         emotePicker.classList.add('hidden');
+    }
+    if (appearancePopover && !appearancePopover.classList.contains('hidden') && !appearancePopover.contains(event.target) && event.target !== appearanceBtn) {
+        appearancePopover.classList.add('hidden');
+    }
+    if (throwPicker && !throwPicker.classList.contains('hidden') && !throwPicker.contains(event.target)) {
+        throwPicker.classList.add('hidden');
+        pendingThrowSeat = null;
     }
 });
 
@@ -1646,11 +1904,16 @@ function renderSeats(players, gameState, roomInfo) {
         const miniScoreEl = el.querySelector('.player-mini-score');
         const kickBtn = el.querySelector('.kick-seat-btn');
         const backContainer = el.querySelector('.card-back-container');
+        const avatarContainer = el.querySelector('.avatar-container');
 
         if (!p) {
             img.src = DEFAULT_AVATAR;
             nameEl.textContent = t('emptySeat');
             el.classList.remove('active-turn', 'disconnected');
+            if (avatarContainer) {
+                avatarContainer.classList.remove('throw-target');
+                avatarContainer.onclick = null;
+            }
             if (miniScoreEl) {
                 miniScoreEl.classList.add('hidden');
                 miniScoreEl.textContent = '';
@@ -1658,6 +1921,22 @@ function renderSeats(players, gameState, roomInfo) {
             if (kickBtn) kickBtn.classList.add('hidden');
             if (backContainer) backContainer.innerHTML = '';
             return;
+        }
+
+        if (avatarContainer && posId !== 'player-me') {
+            if (myPlayerIndex !== -1 && index !== myPlayerIndex) {
+                avatarContainer.classList.add('throw-target');
+                avatarContainer.onclick = (event) => {
+                    if (event.target && event.target.closest('.kick-seat-btn')) return;
+                    event.stopPropagation();
+                    emotePicker.classList.add('hidden');
+                    if (appearancePopover) appearancePopover.classList.add('hidden');
+                    openThrowPickerForSeat(index, p.name, avatarContainer);
+                };
+            } else {
+                avatarContainer.classList.remove('throw-target');
+                avatarContainer.onclick = null;
+            }
         }
 
         const nextSrc = p.avatar || DEFAULT_AVATAR;
@@ -1687,7 +1966,8 @@ function renderSeats(players, gameState, roomInfo) {
             if (canHostKick && p.username !== activeUsername) {
                 kickBtn.textContent = `✕ ${t('kickConfirm')}`;
                 kickBtn.classList.remove('hidden');
-                kickBtn.onclick = () => {
+                kickBtn.onclick = (event) => {
+                    event.stopPropagation();
                     socket.emit('kickPlayer', { roomId: roomInfo.id, username: p.username });
                 };
             } else {
@@ -1788,6 +2068,15 @@ function updateGameUI(state) {
     if (canShowPauseBtn) {
         pauseBtn.textContent = state.paused ? t('resumeBtn') : t('pauseBtn');
         pauseBtn.classList.toggle('active', Boolean(state.paused));
+    }
+
+    if (moonThreatBanner && feltInlayEl) {
+        const threat = state.moonThreat && state.gamePhase === 'playing' ? state.moonThreat : null;
+        feltInlayEl.classList.toggle('moon-threat-active', Boolean(threat));
+        moonThreatBanner.classList.toggle('hidden', !threat);
+        if (threat) {
+            moonThreatBanner.textContent = t('moonThreatBanner', { name: threat.name, points: threat.points });
+        }
     }
 
     pauseOverlay.classList.toggle('hidden', !state.paused);

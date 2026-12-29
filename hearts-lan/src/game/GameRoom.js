@@ -64,6 +64,7 @@ class GameRoom {
         this.roundNumber = 0;
         this.tricksPlayed = 0;
         this.moonShooterId = null;
+        this.moonThreat = null;
         this.roundMemory = createRoundMemory();
         this.roundHistory = [];
 
@@ -356,6 +357,7 @@ class GameRoom {
         this.roundNumber = 0;
         this.tricksPlayed = 0;
         this.moonShooterId = null;
+        this.moonThreat = null;
         this.roundMemory = createRoundMemory();
         this.roundHistory = [];
 
@@ -465,6 +467,7 @@ class GameRoom {
             gamePhase: this.gamePhase,
             passDirection: this.passDirection,
             heartsBroken: this.heartsBroken,
+            moonThreat: this.moonThreat,
             roundNumber: this.roundNumber,
             tricksPlayed: this.tricksPlayed,
             rules: this.rules,

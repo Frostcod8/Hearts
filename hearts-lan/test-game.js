@@ -665,6 +665,25 @@ async function testPrivatePasswordKickAndAutoPlay() {
     }
     check(progressed, '恢复游戏后计时器与对局流程正常继续');
 
+    // Test Phase 1 social features: throwItem prop + sendDanmaku top chat
+    const mySeatIdx = latestState?.players?.findIndex(p => p && p.username === 'priv_host') ?? 0;
+    const targetBotSeat = (mySeatIdx + 1) % 4;
+    const thrownP = waitForEvent(hostSocket, 'itemThrown');
+    hostSocket.emit('throwItem', { targetSeat: targetBotSeat, item: 'tomato' });
+    const thrownEvt = await thrownP;
+    check(
+        thrownEvt && thrownEvt.fromSeat === mySeatIdx && thrownEvt.targetSeat === targetBotSeat && thrownEvt.item === 'tomato',
+        '点击头像扔互动道具 (throwItem) 正常校验并广播'
+    );
+
+    const danmakuP = waitForEvent(hostSocket, 'danmaku');
+    hostSocket.emit('sendDanmaku', '  精准喂猪！  ');
+    const danmakuEvt = await danmakuP;
+    check(
+        danmakuEvt && danmakuEvt.sender === 'priv_host' && danmakuEvt.text === '精准喂猪！' && danmakuEvt.isSpectator === false,
+        '顶部轻弹幕 (sendDanmaku) 正常清洗并广播'
+    );
+
     hostSocket.emit('leaveRoom', roomId);
     await wait(100);
     hostSocket.disconnect();
