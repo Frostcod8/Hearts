@@ -620,6 +620,51 @@ async function testPrivatePasswordKickAndAutoPlay() {
     const resumedMe = latestState?.players?.find(p => p && p.username === 'priv_host');
     check(resumedMe && resumedMe.isAutoPlay === false, '手动取消托管恢复控制成功');
 
+    // Pause game: timers and AI must freeze, and playCard must be rejected while paused
+    const pauseEvtP = waitForEvent(hostSocket, 'pauseChanged');
+    hostSocket.emit('togglePause');
+    const pauseEvt = await pauseEvtP;
+    check(pauseEvt && pauseEvt.paused === true && pauseEvt.by === 'priv_host', '对局中暂停游戏成功并广播 pauseChanged');
+
+    await wait(40);
+    const pausedTrickCount = latestState?.tricksPlayed ?? 0;
+    const pausedTrickLen = latestState?.currentTrick?.length ?? 0;
+    check(latestState?.paused === true, '暂停状态已同步至 gameState');
+
+    const pausedPlayErrP = waitForEvent(hostSocket, 'error');
+    hostSocket.emit('playCard', { suit: 'C', rank: '2' });
+    const pausedPlayErr = await pausedPlayErrP;
+    check(pausedPlayErr.includes('Game is paused'), '暂停期间出牌被服务端拒绝');
+
+    // Wait longer than turnTimeoutMs (250ms) and verify nothing advances while paused
+    await wait(380);
+    check(
+        latestState?.paused === true &&
+        (latestState?.tricksPlayed ?? 0) === pausedTrickCount &&
+        (latestState?.currentTrick?.length ?? 0) === pausedTrickLen,
+        '暂停期间回合倒计时与 AI 出牌完全冻结'
+    );
+
+    // Resume game and verify play continues smoothly
+    const resumeEvtP = waitForEvent(hostSocket, 'pauseChanged');
+    hostSocket.emit('togglePause');
+    const resumeEvt = await resumeEvtP;
+    check(resumeEvt && resumeEvt.paused === false, '恢复游戏成功并解除暂停状态');
+
+    const progressDeadline = Date.now() + 2000;
+    let progressed = false;
+    while (Date.now() < progressDeadline) {
+        if (
+            latestState?.paused === false &&
+            ((latestState?.tricksPlayed ?? 0) > pausedTrickCount || (latestState?.currentTrick?.length ?? 0) !== pausedTrickLen)
+        ) {
+            progressed = true;
+            break;
+        }
+        await wait(25);
+    }
+    check(progressed, '恢复游戏后计时器与对局流程正常继续');
+
     hostSocket.emit('leaveRoom', roomId);
     await wait(100);
     hostSocket.disconnect();
