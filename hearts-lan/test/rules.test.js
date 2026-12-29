@@ -419,4 +419,84 @@ describe('Validation & GameRoom', () => {
         assert.ok(review.players[0].accuracy >= 50 && review.players[0].accuracy <= 100);
         assert.equal(review.keyMoments[0].tag, '!!');
     });
+
+    it('supports Phase 3 variants: reverseRanks, doublePig, doubling, bounties, and 2v2 AI cooperation', () => {
+        const {
+            getTrickWinner,
+            getCardPoints,
+            getCardPenaltyPoints,
+            getMoonPenaltyThreshold,
+            validatePlayCard
+        } = require('../src/game/rules');
+        const { choosePlayCard } = require('../src/game/ai');
+        const { evaluateBounty, rankTeamPlayers } = require('../src/game/variants');
+
+        // Reverse Ranks: 2 beats Ace!
+        const trick = [
+            { playerId: 0, card: { suit: 'C', rank: 'A', value: 12 } },
+            { playerId: 1, card: { suit: 'C', rank: '2', value: 0 } },
+            { playerId: 2, card: { suit: 'C', rank: 'K', value: 11 } },
+            { playerId: 3, card: { suit: 'C', rank: '5', value: 3 } }
+        ];
+        assert.equal(getTrickWinner(trick, 'C', { reverseRanks: false }), 0);
+        assert.equal(getTrickWinner(trick, 'C', { reverseRanks: true }), 1);
+
+        // Double Pig & Open Doubling points + moon threshold
+        assert.equal(getCardPenaltyPoints({ suit: 'C', rank: 'Q', value: 10 }, { doublePig: true }), 13);
+        assert.equal(getCardPenaltyPoints({ suit: 'S', rank: 'Q', value: 10 }, { qsDoubled: true }), 26);
+        assert.equal(getCardPoints({ suit: 'D', rank: 'J', value: 9 }, { jackOfDiamonds: true, jdDoubled: true }), -20);
+        assert.equal(getMoonPenaltyThreshold({ qsDoubled: true }), 39);
+        assert.equal(getMoonPenaltyThreshold({ doublePig: true }), 39);
+        assert.equal(getMoonPenaltyThreshold({ qsDoubled: true, doublePig: true }), 52);
+
+        // Double Pig blocks dumping ♣Q on trick 1 when non-point cards exist
+        const trick1Check = validatePlayCard({
+            hand: [{ suit: 'C', rank: 'Q', value: 10 }, { suit: 'D', rank: '4', value: 2 }],
+            card: { suit: 'C', rank: 'Q', value: 10 },
+            currentTrick: [{ playerId: 0, card: { suit: 'S', rank: '3', value: 1 } }],
+            heartsBroken: false,
+            tricksPlayed: 0,
+            doublePig: true
+        });
+        assert.equal(trick1Check.ok, false);
+
+        // Secret Bounty evaluation
+        assert.equal(evaluateBounty('zeroShield', { player: { id: 0, penaltyPoints: 0 }, moonShot: false }), true);
+        assert.equal(evaluateBounty('razorEdge', { player: { id: 0, penaltyPoints: 2 } }), true);
+        assert.equal(evaluateBounty('razorEdge', { player: { id: 0, penaltyPoints: 4 } }), false);
+        assert.equal(evaluateBounty('cleanSweep', { player: { id: 2 }, lastTrickWinnerId: 2, lastTrickPenalty: 0 }), true);
+
+        // 2v2 Team Ranking
+        const teamRanked = rankTeamPlayers([
+            { id: 0, name: 'A', username: 'A', score: 20 },
+            { id: 1, name: 'B', username: 'B', score: 60 },
+            { id: 2, name: 'C', username: 'C', score: 15 },
+            { id: 3, name: 'D', username: 'D', score: 50 }
+        ], 100);
+        assert.equal(teamRanked[0].teamScore, 35);
+        assert.equal(teamRanked[0].isWinner, true);
+        assert.equal(teamRanked[1].teamScore, 35);
+        assert.equal(teamRanked[1].isWinner, true);
+        assert.equal(teamRanked[2].teamScore, 110);
+        assert.equal(teamRanked[2].isWinner, false);
+
+        // 2v2 Team AI cooperation: seat 2 must NOT dump ♠Q when teammate (seat 0) is winning the trick
+        const aiPick = choosePlayCard({
+            hand: [
+                { suit: 'S', rank: 'Q', value: 10 },
+                { suit: 'D', rank: '9', value: 7 }
+            ],
+            currentTrick: [
+                { playerId: 0, card: { suit: 'C', rank: 'A', value: 12 } },
+                { playerId: 1, card: { suit: 'C', rank: '4', value: 2 } }
+            ],
+            heartsBroken: true,
+            tricksPlayed: 5,
+            playerId: 2,
+            difficulty: 'expert',
+            teamMode: true
+        });
+        assert.equal(aiPick.suit, 'D');
+        assert.equal(aiPick.rank, '9');
+    });
 });

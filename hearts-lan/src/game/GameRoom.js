@@ -1,6 +1,7 @@
 const { createRoundMemory } = require('./ai');
 const { createMatchStats, computeCosmetics } = require('./rivalry');
 const { createRoundReviewLog } = require('./review');
+const { getTeamScores } = require('./variants');
 
 function createBotAvatar(bgTop, bgBottom, ringColor, svgInner) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${bgTop}"/><stop offset="100%" stop-color="${bgBottom}"/></linearGradient></defs><circle cx="50" cy="50" r="49" fill="url(#bg)"/><circle cx="50" cy="50" r="46" fill="none" stroke="${ringColor}" stroke-opacity="0.5" stroke-width="2"/>${svgInner}</svg>`;
@@ -47,7 +48,12 @@ class GameRoom {
         this.rules = {
             targetScore: Number(options.targetScore) === 50 ? 50 : 100,
             jackOfDiamonds: Boolean(options.jackOfDiamonds),
-            aiDifficulty: options.aiDifficulty === 'casual' ? 'casual' : 'expert'
+            aiDifficulty: options.aiDifficulty === 'casual' ? 'casual' : 'expert',
+            exactReset: Boolean(options.exactReset),
+            allowDouble: Boolean(options.allowDouble),
+            secretBounty: Boolean(options.secretBounty),
+            chaosMode: Boolean(options.chaosMode),
+            teamMode: Boolean(options.teamMode)
         };
 
         this.players = [null, null, null, null]; // Fixed 4 seats
@@ -74,6 +80,14 @@ class GameRoom {
         this.roundReviewLog = createRoundReviewLog();
         this.lastRoundReview = null;
         this.readyNextSet = new Set();
+
+        // Phase 3 Round Variant State
+        this.chaosEvent = null;
+        this.doubledCards = { SQ: null, DJ: null };
+        this.pendingDoubleHolders = new Map();
+        this.bounties = new Map();
+        this.roundStartLeaderId = null;
+        this.lastTrickPenalty = 0;
 
         // Pause state
         this.paused = false;
@@ -356,6 +370,22 @@ class GameRoom {
         return seatIndex;
     }
 
+    swapSeat(username, targetSeat) {
+        if (this.status !== 'waiting') return false;
+        const seatNum = Number(targetSeat);
+        if (!Number.isInteger(seatNum) || seatNum < 0 || seatNum > 3) return false;
+        const currentSeat = this.findSeatIndexByUsername(username);
+        if (currentSeat === -1 || currentSeat === seatNum) return false;
+
+        const movingPlayer = this.players[currentSeat];
+        const occupant = this.players[seatNum];
+        this.players[seatNum] = movingPlayer;
+        movingPlayer.id = seatNum;
+        this.players[currentSeat] = occupant;
+        if (occupant) occupant.id = currentSeat;
+        return true;
+    }
+
     resetGameState() {
         this.clearTimers();
         this.status = 'waiting';
@@ -378,6 +408,12 @@ class GameRoom {
         this.roundReviewLog = createRoundReviewLog();
         this.lastRoundReview = null;
         this.readyNextSet.clear();
+        this.chaosEvent = null;
+        this.doubledCards = { SQ: null, DJ: null };
+        this.pendingDoubleHolders.clear();
+        this.bounties.clear();
+        this.roundStartLeaderId = null;
+        this.lastTrickPenalty = 0;
 
         this.players.forEach(p => {
             if (!p) return;
@@ -407,22 +443,30 @@ class GameRoom {
             p.shotMoonInMatch = false;
         });
 
-        for (let i = seated.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [seated[i], seated[j]] = [seated[j], seated[i]];
+        // In 2v2 team mode, preserve chosen seat pairings across rematches!
+        if (!this.rules.teamMode) {
+            for (let i = seated.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [seated[i], seated[j]] = [seated[j], seated[i]];
+            }
+            this.players = [null, null, null, null];
+            seated.forEach((p, index) => {
+                p.id = index;
+                this.players[index] = p;
+            });
         }
-
-        this.players = [null, null, null, null];
-        seated.forEach((p, index) => {
-            p.id = index;
-            this.players[index] = p;
-        });
 
         this.matchStats = createMatchStats();
         this.roundReviewLog = createRoundReviewLog();
         this.lastRoundReview = null;
         this.readyNextSet.clear();
         this.turnStartedAt = null;
+        this.chaosEvent = null;
+        this.doubledCards = { SQ: null, DJ: null };
+        this.pendingDoubleHolders.clear();
+        this.bounties.clear();
+        this.roundStartLeaderId = null;
+        this.lastTrickPenalty = 0;
     }
 
     getSummary() {
@@ -500,6 +544,9 @@ class GameRoom {
             roundNumber: this.roundNumber,
             tricksPlayed: this.tricksPlayed,
             rules: this.rules,
+            chaosEvent: this.chaosEvent,
+            doubledCards: this.doubledCards,
+            teamScores: this.rules.teamMode ? getTeamScores(this.players) : null,
             roundHistory: this.roundHistory,
             lastRoundReview: this.lastRoundReview,
             readyNextCount: this.readyNextSet.size

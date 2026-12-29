@@ -25,14 +25,20 @@ function recordPlayForReview({
     players,
     roundMemory,
     jackOfDiamonds,
-    moonThreat
+    moonThreat,
+    reverseRanks = false,
+    doublePig = false,
+    qsDoubled = false,
+    jdDoubled = false,
+    teamMode = false
 }) {
     if (!reviewLog || !player || player.isBot || player.isAutoPlay) return;
     const legal = getLegalCards({
         hand: handBefore,
         currentTrick: currentTrickBefore,
         heartsBroken,
-        tricksPlayed
+        tricksPlayed,
+        doublePig
     });
     if (legal.length < 2) return;
 
@@ -48,7 +54,12 @@ function recordPlayForReview({
             players,
             roundMemory,
             difficulty: 'expert',
-            jackOfDiamonds
+            jackOfDiamonds,
+            reverseRanks,
+            doublePig,
+            qsDoubled,
+            jdDoubled,
+            teamMode
         });
     } catch (err) {
         return;

@@ -39,6 +39,7 @@ function createConfig(overrides = {}) {
         turnTimeoutMs: overrides.turnTimeoutMs ?? 30000,
         passTimeoutMs: overrides.passTimeoutMs ?? 35000,
         moonTimeoutMs: overrides.moonTimeoutMs ?? 20000,
+        doubleTimeoutMs: overrides.doubleTimeoutMs ?? 6000,
         abandonedRoomCleanupMs: overrides.abandonedRoomCleanupMs ?? 5 * 60 * 1000
     };
 }

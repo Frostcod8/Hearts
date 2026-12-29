@@ -170,12 +170,13 @@ function choosePassCards(hand, options = {}) {
     return scored.slice(0, 3).map(entry => entry.card);
 }
 
-function getCurrentTrickLeader(currentTrick) {
+function getCurrentTrickLeader(currentTrick, reverseRanks = false) {
     if (!currentTrick || currentTrick.length === 0) return null;
     const leadSuit = currentTrick[0].card.suit;
+    const effVal = c => (reverseRanks ? 12 - c.value : c.value);
     let best = currentTrick[0];
     for (let i = 1; i < currentTrick.length; i++) {
-        if (currentTrick[i].card.suit === leadSuit && currentTrick[i].card.value > best.card.value) {
+        if (currentTrick[i].card.suit === leadSuit && effVal(currentTrick[i].card) > effVal(best.card)) {
             best = currentTrick[i];
         }
     }
@@ -193,9 +194,11 @@ function getRemainingOpponents(playerId, currentTrick) {
     return remaining;
 }
 
-function chooseCasualCard({ legalCards, currentTrick, jackOfDiamonds }) {
-    const sortedAsc = [...legalCards].sort((a, b) => a.value - b.value);
-    const sortedDesc = [...legalCards].sort((a, b) => b.value - a.value);
+function chooseCasualCard({ legalCards, currentTrick, jackOfDiamonds, reverseRanks = false, doublePig = false }) {
+    const effVal = c => (reverseRanks ? 12 - c.value : c.value);
+    const isPig = c => isQueenOfSpades(c) || (doublePig && c.suit === 'C' && c.rank === 'Q');
+    const sortedAsc = [...legalCards].sort((a, b) => effVal(a) - effVal(b));
+    const sortedDesc = [...legalCards].sort((a, b) => effVal(b) - effVal(a));
 
     if (currentTrick.length === 0) {
         return sortedAsc[0];
@@ -206,41 +209,42 @@ function chooseCasualCard({ legalCards, currentTrick, jackOfDiamonds }) {
     const trickHasJD = jackOfDiamonds && currentTrick.some(p => isJackOfDiamonds(p.card));
 
     if (isFollowing) {
-        const leader = getCurrentTrickLeader(currentTrick);
+        const leader = getCurrentTrickLeader(currentTrick, reverseRanks);
+        const leaderVal = effVal(leader.card);
         if (trickHasJD) {
-            const winCards = sortedDesc.filter(c => c.value > leader.card.value);
+            const winCards = sortedDesc.filter(c => effVal(c) > leaderVal);
             if (winCards.length > 0) return winCards[0];
         }
-        const duckCards = sortedDesc.filter(c => c.value < leader.card.value);
+        const duckCards = sortedDesc.filter(c => effVal(c) < leaderVal);
         if (duckCards.length > 0) return duckCards[0];
         return sortedAsc[0];
     }
 
-    // Void: dump Q♠ or highest heart, else highest non-♦J card
-    const qs = legalCards.find(isQueenOfSpades);
-    if (qs) return qs;
+    const pig = legalCards.find(isPig);
+    if (pig) return pig;
     const hearts = sortedDesc.filter(c => c.suit === 'H');
     if (hearts.length > 0) return hearts[0];
     const nonJD = jackOfDiamonds ? sortedDesc.filter(c => !isJackOfDiamonds(c)) : sortedDesc;
     return nonJD[0] || sortedDesc[0];
 }
 
-function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId, memory, moonThreat, jackOfDiamonds }) {
+function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId, memory, moonThreat, jackOfDiamonds, reverseRanks = false, doublePig = false }) {
+    const effVal = c => (reverseRanks ? 12 - c.value : c.value);
     if (moonThreat && moonThreat.isSelf) {
-        const sortedHigh = [...legalCards].sort((a, b) => b.value - a.value);
+        const sortedHigh = [...legalCards].sort((a, b) => effVal(b) - effVal(a));
         const guaranteedWinner = sortedHigh.find(c => {
             const unseen = getUnseenCardsInSuit(c.suit, hand, memory);
-            return unseen.every(u => u.value < c.value);
+            return unseen.every(u => effVal(u) < effVal(c));
         });
         return guaranteedWinner || sortedHigh[0];
     }
 
     const remainingOpps = [0, 1, 2, 3].filter(id => id !== playerId);
     const qsOut = memory ? !memory.queenOfSpadesPlayed : true;
-    const holdsHighSpade = hand.some(isHighSpade);
+    const holdsHighSpade = !reverseRanks && hand.some(isHighSpade);
 
-    // Flush Q♠ by leading highest safe spade (<= J♠) when Q♠ is still out
-    if (qsOut && !holdsHighSpade) {
+    // Flush Q♠ by leading highest safe spade (<= J♠) when Q♠ is still out (standard rank order)
+    if (!reverseRanks && qsOut && !holdsHighSpade) {
         const safeSpades = legalCards.filter(c => c.suit === 'S' && c.value < QUEEN_VALUE);
         const unseenSpades = getUnseenCardsInSuit('S', hand, memory);
         if (safeSpades.length > 0 && unseenSpades.length > 0) {
@@ -253,31 +257,35 @@ function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId
     let bestScore = -Infinity;
 
     for (const card of legalCards) {
+        const cv = effVal(card);
         const unseenInSuit = getUnseenCardsInSuit(card.suit, hand, memory);
-        const unseenHigher = unseenInSuit.filter(c => c.value > card.value).length;
-        const unseenLower = unseenInSuit.filter(c => c.value < card.value).length;
+        const unseenHigher = unseenInSuit.filter(c => effVal(c) > cv).length;
+        const unseenLower = unseenInSuit.filter(c => effVal(c) < cv).length;
         const voidOpponents = memory
             ? remainingOpps.filter(id => memory.voidSuits[id]?.has(card.suit)).length
             : 0;
 
         let score = 0;
         score += unseenHigher * 7 - unseenLower * 5;
-        score -= card.value * 2.5;
+        score -= cv * 2.5;
 
         if (voidOpponents > 0) {
             score -= voidOpponents * (qsOut ? 18 : 9);
         }
-        if (qsOut && isHighSpade(card)) {
+        if (qsOut && !reverseRanks && isHighSpade(card)) {
             score -= 60;
         }
+        if (doublePig && card.suit === 'C' && card.rank === 'Q') {
+            score -= 45;
+        }
         if (jackOfDiamonds && isJackOfDiamonds(card) && unseenHigher > 0) {
-            score -= 28; // Don't give away ♦J into higher unseen diamonds
+            score -= 28;
         }
         if (card.suit === 'H') {
             if (moonThreat && !moonThreat.isSelf) {
                 score += unseenHigher === 0 ? 25 : -5;
             } else {
-                score -= 10 + card.value * 1.5;
+                score -= 10 + cv * 1.5;
             }
         }
         if (unseenInSuit.length === 0) {
@@ -297,21 +305,55 @@ function chooseLeadCard({ legalCards, hand, heartsBroken, tricksPlayed, playerId
     return bestCard;
 }
 
-function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, playerId, memory, moonThreat, jackOfDiamonds }) {
+function chooseFollowCard({
+    legalCards,
+    hand,
+    currentTrick,
+    tricksPlayed,
+    playerId,
+    memory,
+    moonThreat,
+    jackOfDiamonds,
+    reverseRanks = false,
+    doublePig = false,
+    qsDoubled = false,
+    teamMode = false
+}) {
+    const effVal = c => (reverseRanks ? 12 - c.value : c.value);
+    const penOpts = { doublePig, qsDoubled };
+    const isPig = c => isQueenOfSpades(c) || (doublePig && c.suit === 'C' && c.rank === 'Q');
+
     const leadSuit = currentTrick[0].card.suit;
-    const leader = getCurrentTrickLeader(currentTrick);
-    const highestOnTable = leader.card.value;
-    const trickPenalties = currentTrick.reduce((sum, play) => sum + getCardPenaltyPoints(play.card), 0);
+    const leader = getCurrentTrickLeader(currentTrick, reverseRanks);
+    const highestOnTable = effVal(leader.card);
+    const trickPenalties = currentTrick.reduce((sum, play) => sum + getCardPenaltyPoints(play.card, penOpts), 0);
     const trickHasJD = jackOfDiamonds && currentTrick.some(p => isJackOfDiamonds(p.card));
     const isLastToAct = currentTrick.length === 3;
     const qsOut = memory ? !memory.queenOfSpadesPlayed : true;
+    const teammateId = teamMode ? (playerId + 2) % 4 : -1;
+    const teammateLeading = teamMode && leader.playerId === teammateId;
 
-    const sortedAsc = [...legalCards].sort((a, b) => a.value - b.value);
-    const sortedDesc = [...legalCards].sort((a, b) => b.value - a.value);
-    const duckCards = sortedDesc.filter(c => c.value < highestOnTable);
-    const winCards = sortedAsc.filter(c => c.value > highestOnTable);
+    const sortedAsc = [...legalCards].sort((a, b) => effVal(a) - effVal(b));
+    const sortedDesc = [...legalCards].sort((a, b) => effVal(b) - effVal(a));
+    const duckCards = sortedDesc.filter(c => effVal(c) < highestOnTable);
+    const winCards = sortedAsc.filter(c => effVal(c) > highestOnTable);
 
-    // Jack of Diamonds capture opportunity! If ♦J is on the table and net value is favorable (< 10 penalty pts), capture it!
+    // 2v2 Team Cooperation: if teammate is leading a safe trick (especially with ♦J), feed ♦J or duck cleanly
+    if (teammateLeading && isLastToAct) {
+        if (jackOfDiamonds) {
+            const jd = duckCards.find(isJackOfDiamonds);
+            if (jd) return jd;
+        }
+        if (trickHasJD && duckCards.length > 0) {
+            return duckCards[0];
+        }
+        if (trickPenalties === 0 && duckCards.length > 0) {
+            const nonPigDucks = duckCards.filter(c => !isPig(c));
+            return nonPigDucks[0] || duckCards[0];
+        }
+    }
+
+    // Jack of Diamonds capture opportunity
     if (trickHasJD && trickPenalties < 10 && winCards.length > 0 && !(moonThreat && !moonThreat.isSelf)) {
         return isLastToAct ? winCards[0] : sortedDesc[0];
     }
@@ -329,25 +371,26 @@ function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, player
         }
     }
 
-    if (leadSuit === 'S' && highestOnTable > QUEEN_VALUE) {
+    if (!reverseRanks && leadSuit === 'S' && highestOnTable > QUEEN_VALUE && !teammateLeading) {
         const qs = legalCards.find(isQueenOfSpades);
         if (qs) return qs;
     }
 
     if (tricksPlayed === 0) {
-        return sortedDesc[0];
+        const nonPig = sortedDesc.filter(c => !isPig(c));
+        return nonPig[0] || sortedDesc[0];
     }
 
     if (isLastToAct) {
         if (trickPenalties === 0) {
-            const nonQS = sortedDesc.filter(c => !isQueenOfSpades(c));
-            return nonQS[0] || sortedDesc[0];
+            const nonPig = sortedDesc.filter(c => !isPig(c));
+            return nonPig[0] || sortedDesc[0];
         }
         if (duckCards.length > 0) {
             return duckCards[0];
         }
-        const nonQS = sortedDesc.filter(c => !isQueenOfSpades(c));
-        return nonQS[0] || sortedDesc[0];
+        const nonPig = sortedDesc.filter(c => !isPig(c));
+        return nonPig[0] || sortedDesc[0];
     }
 
     const remainingOpps = getRemainingOpponents(playerId, currentTrick);
@@ -358,7 +401,7 @@ function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, player
         ? remainingOpps.every(id => memory.voidSuits[id]?.has(leadSuit))
         : false;
 
-    if (leadSuit === 'S' && qsOut) {
+    if (!reverseRanks && leadSuit === 'S' && qsOut) {
         const safeDucks = duckCards.filter(c => c.value < QUEEN_VALUE);
         if (safeDucks.length > 0) return safeDucks[0];
 
@@ -374,10 +417,10 @@ function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, player
             return duckCards[0];
         }
         const unseenHigher = getUnseenCardsInSuit(leadSuit, hand, memory)
-            .filter(c => c.value > winCards[0].value);
+            .filter(c => effVal(c) > effVal(winCards[0]));
         if (allRemainingVoid || unseenHigher.length === 0) {
-            const nonQS = sortedDesc.filter(c => !isQueenOfSpades(c));
-            return nonQS[0] || sortedDesc[0];
+            const nonPig = sortedDesc.filter(c => !isPig(c));
+            return nonPig[0] || sortedDesc[0];
         }
         return winCards[0];
     }
@@ -393,14 +436,42 @@ function chooseFollowCard({ legalCards, hand, currentTrick, tricksPlayed, player
     return winCards[0] || sortedAsc[0];
 }
 
-function chooseSloughCard({ legalCards, hand, currentTrick, memory, moonThreat, jackOfDiamonds }) {
-    const leader = getCurrentTrickLeader(currentTrick);
+function chooseSloughCard({
+    legalCards,
+    hand,
+    currentTrick,
+    playerId,
+    memory,
+    moonThreat,
+    jackOfDiamonds,
+    reverseRanks = false,
+    doublePig = false,
+    qsDoubled = false,
+    teamMode = false
+}) {
+    const effVal = c => (reverseRanks ? 12 - c.value : c.value);
+    const penOpts = { doublePig, qsDoubled };
+    const leader = getCurrentTrickLeader(currentTrick, reverseRanks);
     const qsOut = memory ? !memory.queenOfSpadesPlayed : true;
+    const teammateId = teamMode ? (playerId + 2) % 4 : -1;
+    const teammateLeading = teamMode && leader && leader.playerId === teammateId;
+
+    // 2v2 Team Cooperation: NEVER dump ♠Q/♣Q/hearts onto our own teammate when teammate is leading!
+    if (teammateLeading) {
+        if (jackOfDiamonds) {
+            const jd = legalCards.find(isJackOfDiamonds);
+            if (jd) return jd; // Gift -10 ♦J to teammate!
+        }
+        const safeNonPoints = legalCards
+            .filter(c => getCardPenaltyPoints(c, penOpts) === 0)
+            .sort((a, b) => effVal(b) - effVal(a));
+        if (safeNonPoints.length > 0) return safeNonPoints[0];
+    }
 
     if (moonThreat && !moonThreat.isSelf && leader && leader.playerId === moonThreat.shooterId) {
-        const nonPoints = legalCards.filter(c => getCardPenaltyPoints(c) === 0);
+        const nonPoints = legalCards.filter(c => getCardPenaltyPoints(c, penOpts) === 0);
         if (nonPoints.length > 0) {
-            nonPoints.sort((a, b) => b.value - a.value);
+            nonPoints.sort((a, b) => effVal(b) - effVal(a));
             return nonPoints[0];
         }
     }
@@ -408,7 +479,12 @@ function chooseSloughCard({ legalCards, hand, currentTrick, memory, moonThreat, 
     const qs = legalCards.find(isQueenOfSpades);
     if (qs) return qs;
 
-    if (qsOut) {
+    if (doublePig) {
+        const cq = legalCards.find(c => c.suit === 'C' && c.rank === 'Q');
+        if (cq) return cq;
+    }
+
+    if (!reverseRanks && qsOut) {
         const highSpades = legalCards
             .filter(c => c.suit === 'S' && c.value > QUEEN_VALUE)
             .sort((a, b) => b.value - a.value);
@@ -417,7 +493,7 @@ function chooseSloughCard({ legalCards, hand, currentTrick, memory, moonThreat, 
 
     const hearts = legalCards
         .filter(c => c.suit === 'H')
-        .sort((a, b) => b.value - a.value);
+        .sort((a, b) => effVal(b) - effVal(a));
     if (hearts.length > 0) return hearts[0];
 
     const suitCounts = { C: 0, D: 0, S: 0, H: 0 };
@@ -426,11 +502,11 @@ function chooseSloughCard({ legalCards, hand, currentTrick, memory, moonThreat, 
     let bestCard = legalCards[0];
     let bestScore = -Infinity;
     for (const card of legalCards) {
-        let score = card.value * 3;
-        if (jackOfDiamonds && isJackOfDiamonds(card)) score -= 60; // Never throw away -10 bonus!
+        let score = effVal(card) * 3;
+        if (jackOfDiamonds && isJackOfDiamonds(card)) score -= 60;
         if (suitCounts[card.suit] === 1) score += 12;
         else if (suitCounts[card.suit] === 2) score += 6;
-        if (card.suit === 'S' && card.value < QUEEN_VALUE && qsOut) score -= 10;
+        if (!reverseRanks && card.suit === 'S' && card.value < QUEEN_VALUE && qsOut) score -= 10;
         if (score > bestScore) {
             bestScore = score;
             bestCard = card;
@@ -448,9 +524,14 @@ function choosePlayCard({
     players = [],
     roundMemory = null,
     difficulty = 'expert',
-    jackOfDiamonds = false
+    jackOfDiamonds = false,
+    reverseRanks = false,
+    doublePig = false,
+    qsDoubled = false,
+    jdDoubled = false,
+    teamMode = false
 }) {
-    const legalCards = getLegalCards({ hand, currentTrick, heartsBroken, tricksPlayed });
+    const legalCards = getLegalCards({ hand, currentTrick, heartsBroken, tricksPlayed, doublePig });
     if (legalCards.length === 0) {
         throw new Error('No legal cards available for AI');
     }
@@ -459,7 +540,7 @@ function choosePlayCard({
     }
 
     if (difficulty === 'casual') {
-        return chooseCasualCard({ legalCards, currentTrick, jackOfDiamonds });
+        return chooseCasualCard({ legalCards, currentTrick, jackOfDiamonds, reverseRanks, doublePig });
     }
 
     const moonThreat = detectMoonThreat(players, playerId);
@@ -473,7 +554,9 @@ function choosePlayCard({
             playerId,
             memory: roundMemory,
             moonThreat,
-            jackOfDiamonds
+            jackOfDiamonds,
+            reverseRanks,
+            doublePig
         });
     }
 
@@ -489,7 +572,11 @@ function choosePlayCard({
             playerId,
             memory: roundMemory,
             moonThreat,
-            jackOfDiamonds
+            jackOfDiamonds,
+            reverseRanks,
+            doublePig,
+            qsDoubled,
+            teamMode
         });
     }
 
@@ -497,9 +584,15 @@ function choosePlayCard({
         legalCards,
         hand,
         currentTrick,
+        playerId,
         memory: roundMemory,
         moonThreat,
-        jackOfDiamonds
+        jackOfDiamonds,
+        reverseRanks,
+        doublePig,
+        qsDoubled,
+        jdDoubled,
+        teamMode
     });
 }
 
