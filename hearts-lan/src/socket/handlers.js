@@ -340,6 +340,10 @@ function registerSocketHandlers({ io, db, rooms, config }) {
     }
 
     function applyPlayCard(room, player, card, socket) {
+        if (room.paused) {
+            if (socket) socket.emit('error', 'Game is paused');
+            return;
+        }
         if (room.status !== 'playing' || room.gamePhase !== 'playing') {
             if (socket) socket.emit('error', 'Game is not in playing phase');
             return;
@@ -496,6 +500,10 @@ function registerSocketHandlers({ io, db, rooms, config }) {
     }
 
     function applyPassCards(room, player, cards, socket) {
+        if (room.paused) {
+            if (socket) socket.emit('error', 'Game is paused');
+            return;
+        }
         if (room.status !== 'playing' || room.gamePhase !== 'passing') {
             if (socket) socket.emit('error', 'Not in passing phase');
             return;
@@ -570,6 +578,10 @@ function registerSocketHandlers({ io, db, rooms, config }) {
     }
 
     async function applyMoonChoice(room, player, choice, socket) {
+        if (room.paused) {
+            if (socket) socket.emit('error', 'Game is paused');
+            return;
+        }
         if (choice !== 'subtract' && choice !== 'add') {
             if (socket) socket.emit('error', 'Invalid moon choice');
             return;
@@ -946,6 +958,10 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             try {
                 const { room, player } = findRoomAndPlayerBySocket(socket.id);
                 if (!room || !player || room.status !== 'playing') return;
+                if (room.paused) {
+                    socket.emit('error', 'Game is paused');
+                    return;
+                }
 
                 player.isAutoPlay = Boolean(enabled);
                 io.to(room.id).emit('autoPlayNotice', {
@@ -971,6 +987,35 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 }
             } catch (error) {
                 logError('toggleAutoPlay', error, { username });
+            }
+        });
+
+        socket.on('togglePause', () => {
+            try {
+                const { room, player } = findRoomAndPlayerBySocket(socket.id);
+                if (!room || !player) {
+                    return socket.emit('error', 'Only seated players can pause the game');
+                }
+                if (room.status !== 'playing') {
+                    return socket.emit('error', 'Game has not started yet');
+                }
+
+                if (room.paused) {
+                    if (room.resume()) {
+                        io.to(room.id).emit('pauseChanged', { paused: false, by: player.name });
+                        io.to(room.id).emit('gameState', room.getPublicState());
+                    }
+                } else {
+                    if (room.pause(player.name)) {
+                        io.to(room.id).emit('pauseChanged', { paused: true, by: player.name });
+                        io.to(room.id).emit('gameState', room.getPublicState());
+                    } else {
+                        socket.emit('error', 'Cannot pause right now');
+                    }
+                }
+            } catch (error) {
+                logError('togglePause', error, { username });
+                socket.emit('error', 'Failed to toggle pause');
             }
         });
 

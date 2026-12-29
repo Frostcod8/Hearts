@@ -82,6 +82,10 @@ const leaveRoomBtn = document.getElementById('leave-room-btn');
 const inviteBtn = document.getElementById('invite-btn');
 const scoresModalBtn = document.getElementById('scores-modal-btn');
 const lastTrickBtn = document.getElementById('last-trick-btn');
+const pauseBtn = document.getElementById('pause-btn');
+const pauseOverlay = document.getElementById('pause-overlay');
+const pauseOverlayBy = document.getElementById('pause-overlay-by');
+const resumeGameBtn = document.getElementById('resume-game-btn');
 const muteBtn = document.getElementById('mute-btn');
 const botControlsBar = document.getElementById('bot-controls-bar');
 const waitingRoomTitle = document.getElementById('waiting-room-title');
@@ -333,6 +337,7 @@ window.addEventListener('resize', () => {
 function isMyTurnNow() {
     return Boolean(
         latestGameState &&
+        !latestGameState.paused &&
         currentPhase === 'playing' &&
         myPlayerIndex !== -1 &&
         latestGameState.currentTurn === myPlayerIndex &&
@@ -368,7 +373,23 @@ function clearNewCardsHighlight() {
 }
 
 function updateTurnTimerDisplay() {
-    if (!latestGameState || !latestGameState.turnDeadline) {
+    if (!latestGameState) {
+        turnTimerEl.classList.add('hidden');
+        turnTimerEl.classList.remove('timer-warn', 'timer-danger');
+        return;
+    }
+    if (latestGameState.paused) {
+        if (typeof latestGameState.pausedTurnRemainingMs === 'number') {
+            const frozenSec = Math.max(1, Math.ceil(latestGameState.pausedTurnRemainingMs / 1000));
+            turnTimerEl.textContent = `⏸ ${frozenSec}s`;
+            turnTimerEl.classList.remove('hidden', 'timer-warn', 'timer-danger');
+        } else {
+            turnTimerEl.classList.add('hidden');
+            turnTimerEl.classList.remove('timer-warn', 'timer-danger');
+        }
+        return;
+    }
+    if (!latestGameState.turnDeadline) {
         turnTimerEl.classList.add('hidden');
         turnTimerEl.classList.remove('timer-warn', 'timer-danger');
         return;
@@ -423,12 +444,15 @@ function resetLocalGameUI() {
     totalScoreListEl.innerHTML = '';
     gamePhaseEl.textContent = t('waitingCount', { count: 0 });
     turnBannerEl.classList.add('hidden');
-    turnBannerEl.classList.remove('my-turn');
+    turnBannerEl.classList.remove('my-turn', 'paused-banner');
     passDirectionEl.textContent = '';
     heartsBrokenBadge.classList.add('hidden');
     passArrowEl.className = 'hidden';
     passBtn.classList.add('hidden');
     passBtn.disabled = true;
+    pauseBtn.classList.add('hidden');
+    pauseBtn.classList.remove('active');
+    pauseOverlay.classList.add('hidden');
     autoPlayBanner.classList.add('hidden');
     autoPlayToggleBtn.classList.add('hidden');
     autoPlayToggleBtn.classList.remove('active');
@@ -801,13 +825,20 @@ socket.on('autoPlayNotice', ({ username, enabled }) => {
     }
 });
 
+socket.on('pauseChanged', ({ paused, by }) => {
+    showToast(paused ? t('pausedToast', { name: by }) : t('resumedToast', { name: by }), 'info');
+});
+
 socket.on('gameState', (state) => {
     const prevTrickLen = latestGameState ? latestGameState.currentTrick.length : 0;
     latestGameState = state;
     updateGameUI(state);
     renderHand();
 
-    if (state.turnDeadline) {
+    if (state.paused) {
+        stopTurnTimerLoop();
+        updateTurnTimerDisplay();
+    } else if (state.turnDeadline) {
         startTurnTimerLoop();
     } else {
         stopTurnTimerLoop();
@@ -1008,6 +1039,14 @@ autoPlayToggleBtn.addEventListener('click', () => {
     const nextState = !(me && me.isAutoPlay);
     socket.emit('toggleAutoPlay', nextState);
 });
+
+function handleTogglePauseClick() {
+    if (!checkOperationCooldown('togglePause', 300)) return;
+    socket.emit('togglePause');
+}
+
+pauseBtn.addEventListener('click', handleTogglePauseClick);
+resumeGameBtn.addEventListener('click', handleTogglePauseClick);
 
 switchViewBtn.addEventListener('click', () => {
     spectatorPerspective = (spectatorPerspective + 1) % 4;
@@ -1528,6 +1567,9 @@ function renderRoomUI(room) {
         renderRuleBadges(room);
         gamePhaseEl.textContent = t('waitingCount', { count: seatedCount });
         turnBannerEl.classList.add('hidden');
+        pauseBtn.classList.add('hidden');
+        pauseBtn.classList.remove('active');
+        pauseOverlay.classList.add('hidden');
         stopTurnTimerLoop();
 
         if (isHost) {
@@ -1649,7 +1691,12 @@ function renderSeats(players, gameState, roomInfo) {
 }
 
 function updateTurnBanner(state) {
-    turnBannerEl.classList.remove('hidden', 'my-turn');
+    turnBannerEl.classList.remove('hidden', 'my-turn', 'paused-banner');
+    if (state.paused) {
+        turnBannerEl.textContent = t('pausedBanner');
+        turnBannerEl.classList.add('paused-banner');
+        return;
+    }
     if (state.gamePhase === 'passing') {
         if (myPlayerIndex === -1) {
             turnBannerEl.textContent = t('playersPassing');
@@ -1696,12 +1743,25 @@ function updateGameUI(state) {
     botControlsBar.classList.add('hidden');
     lastTrickBtn.disabled = !state.lastTrick;
 
+    const canShowPauseBtn = myPlayerIndex !== -1 && state.gamePhase !== 'waiting' && state.gamePhase !== 'finished';
+    pauseBtn.classList.toggle('hidden', !canShowPauseBtn);
+    if (canShowPauseBtn) {
+        pauseBtn.textContent = state.paused ? t('resumeBtn') : t('pauseBtn');
+        pauseBtn.classList.toggle('active', Boolean(state.paused));
+    }
+
+    pauseOverlay.classList.toggle('hidden', !state.paused);
+    if (state.paused) {
+        pauseOverlayBy.textContent = t('pausedByText', { name: state.pausedBy || 'Player' });
+        resumeGameBtn.classList.toggle('hidden', myPlayerIndex === -1);
+    }
+
     if (previousPhase !== 'passing' && currentPhase === 'passing') {
         selectedCards = [];
         hasPassedThisRound = false;
         clearNewCardsHighlight();
     }
-    if (previousPhase !== currentPhase) {
+    if (previousPhase !== currentPhase || state.paused) {
         clearArmedCard();
     }
 
@@ -1766,7 +1826,7 @@ function updateGameUI(state) {
     if (currentPhase === 'passing' && myPlayerIndex !== -1 && !hasPassedThisRound) {
         passBtn.classList.remove('hidden');
         passBtn.textContent = t('passBtnText', { count: selectedCards.length });
-        passBtn.disabled = selectedCards.length !== 3;
+        passBtn.disabled = Boolean(state.paused) || selectedCards.length !== 3;
     } else {
         passBtn.classList.add('hidden');
         if (currentPhase !== 'passing') {
@@ -1912,7 +1972,14 @@ function renderHand() {
             cardEl.appendChild(newBadge);
         }
 
-        if (currentPhase === 'passing') {
+        const isPaused = Boolean(latestGameState && latestGameState.paused);
+
+        if (isPaused) {
+            cardEl.classList.add('card-locked');
+            if (currentPhase === 'passing' && selectedCards.some(c => c.suit === card.suit && c.rank === card.rank)) {
+                cardEl.classList.add('selected');
+            }
+        } else if (currentPhase === 'passing') {
             if (hasPassedThisRound) {
                 cardEl.classList.add('card-locked');
             } else {
@@ -1935,6 +2002,11 @@ function renderHand() {
         }
 
         cardEl.addEventListener('click', () => {
+            if (latestGameState && latestGameState.paused) {
+                showToast(t('gamePausedHint'), 'info');
+                return;
+            }
+
             if (currentPhase === 'passing') {
                 toggleSelection(card, cardEl);
                 return;

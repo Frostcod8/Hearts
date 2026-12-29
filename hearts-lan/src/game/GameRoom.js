@@ -43,29 +43,51 @@ class GameRoom {
         this.roundMemory = createRoundMemory();
         this.roundHistory = [];
 
-        // Tracked timers so resets and cleanups never leave orphaned callbacks
-        this.timers = new Set();
+        // Pause state
+        this.paused = false;
+        this.pausedBy = null;
+        this.pausedAt = null;
+
+        // Tracked timers so resets, pauses, and cleanups never leave orphaned callbacks
+        this.timers = new Map();
+        this.pausedTimers = [];
         this.turnTimer = null;
+        this.turnTimerFn = null;
+        this.pausedTurnRemainingMs = null;
         this.abandonedTimer = null;
     }
 
     scheduleTimer(fn, delayMs) {
+        const safeDelay = Math.max(0, Number(delayMs) || 0);
+        if (this.paused) {
+            this.pausedTimers.push({ fn, remainingMs: safeDelay });
+            return null;
+        }
+        const entry = { fn, expiresAt: Date.now() + safeDelay };
         const handle = setTimeout(() => {
             this.timers.delete(handle);
             fn();
-        }, delayMs);
-        this.timers.add(handle);
+        }, safeDelay);
+        this.timers.set(handle, entry);
         return handle;
     }
 
     scheduleTurnTimer(fn, delayMs) {
         this.clearTurnTimer();
-        this.turnDeadline = Date.now() + delayMs;
+        const safeDelay = Math.max(0, Number(delayMs) || 0);
+        if (this.paused) {
+            this.turnTimerFn = fn;
+            this.pausedTurnRemainingMs = safeDelay;
+            return null;
+        }
+        this.turnTimerFn = fn;
+        this.turnDeadline = Date.now() + safeDelay;
         this.turnTimer = setTimeout(() => {
             this.turnTimer = null;
+            this.turnTimerFn = null;
             this.turnDeadline = null;
             fn();
-        }, delayMs);
+        }, safeDelay);
         return this.turnTimer;
     }
 
@@ -74,16 +96,78 @@ class GameRoom {
             clearTimeout(this.turnTimer);
             this.turnTimer = null;
         }
+        this.turnTimerFn = null;
         this.turnDeadline = null;
+        this.pausedTurnRemainingMs = null;
     }
 
     clearTimers() {
-        for (const handle of this.timers) {
+        for (const handle of this.timers.keys()) {
             clearTimeout(handle);
         }
         this.timers.clear();
+        this.pausedTimers = [];
         this.clearTurnTimer();
         this.clearAbandonedTimer();
+        this.paused = false;
+        this.pausedBy = null;
+        this.pausedAt = null;
+    }
+
+    pause(username) {
+        if (
+            this.paused ||
+            this.status !== 'playing' ||
+            this.gamePhase === 'finished' ||
+            this.gamePhase === 'resolving_moon'
+        ) {
+            return false;
+        }
+
+        const now = Date.now();
+        this.paused = true;
+        this.pausedBy = username || 'Player';
+        this.pausedAt = now;
+
+        if (this.turnTimer && this.turnDeadline) {
+            this.pausedTurnRemainingMs = Math.max(1000, this.turnDeadline - now);
+            clearTimeout(this.turnTimer);
+            this.turnTimer = null;
+            this.turnDeadline = null;
+        }
+
+        for (const [handle, entry] of this.timers.entries()) {
+            clearTimeout(handle);
+            this.pausedTimers.push({
+                fn: entry.fn,
+                remainingMs: Math.max(50, entry.expiresAt - now)
+            });
+        }
+        this.timers.clear();
+        return true;
+    }
+
+    resume() {
+        if (!this.paused) return false;
+
+        this.paused = false;
+        this.pausedBy = null;
+        this.pausedAt = null;
+
+        if (this.turnTimerFn && this.pausedTurnRemainingMs !== null) {
+            const fn = this.turnTimerFn;
+            const remainingMs = this.pausedTurnRemainingMs;
+            this.turnTimerFn = null;
+            this.pausedTurnRemainingMs = null;
+            this.scheduleTurnTimer(fn, remainingMs);
+        }
+
+        const queued = this.pausedTimers;
+        this.pausedTimers = [];
+        queued.forEach(item => {
+            this.scheduleTimer(item.fn, item.remainingMs);
+        });
+        return true;
     }
 
     scheduleAbandonedCleanup(fn, delayMs) {
@@ -326,7 +410,8 @@ class GameRoom {
                 }
                 : null)),
             botCount: this.botCount(),
-            status: this.status
+            status: this.status,
+            paused: Boolean(this.paused)
         };
     }
 
@@ -351,6 +436,9 @@ class GameRoom {
             lastTrick: this.lastTrick,
             currentTurn: this.currentTurn,
             turnDeadline: this.turnDeadline,
+            paused: Boolean(this.paused),
+            pausedBy: this.pausedBy,
+            pausedTurnRemainingMs: this.pausedTurnRemainingMs,
             gamePhase: this.gamePhase,
             passDirection: this.passDirection,
             heartsBroken: this.heartsBroken,

@@ -246,4 +246,37 @@ describe('Validation & GameRoom', () => {
         assert.equal(room.timers.size, 0);
         assert.equal(fired, false);
     });
+
+    it('freezes and restores timers cleanly across pause and resume in GameRoom', async () => {
+        const room = new GameRoom('room_pause', 'Pause Test', 'alice');
+        room.status = 'playing';
+        room.gamePhase = 'playing';
+
+        let generalFired = false;
+        let turnFired = false;
+        room.scheduleTimer(() => { generalFired = true; }, 60);
+        room.scheduleTurnTimer(() => { turnFired = true; }, 80);
+
+        assert.equal(room.pause('alice'), true);
+        assert.equal(room.paused, true);
+        assert.equal(room.pausedBy, 'alice');
+        assert.equal(room.timers.size, 0);
+        assert.equal(room.turnDeadline, null);
+        assert.ok(room.pausedTurnRemainingMs >= 1000);
+
+        // Wait longer than original delays — neither callback may fire while paused
+        await new Promise(resolve => setTimeout(resolve, 120));
+        assert.equal(generalFired, false);
+        assert.equal(turnFired, false);
+
+        assert.equal(room.resume(), true);
+        assert.equal(room.paused, false);
+        assert.ok(room.turnDeadline > Date.now());
+
+        // General timer should fire shortly after resume
+        await new Promise(resolve => setTimeout(resolve, 120));
+        assert.equal(generalFired, true);
+
+        room.clearTimers();
+    });
 });

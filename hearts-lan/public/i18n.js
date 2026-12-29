@@ -80,7 +80,16 @@
             waitingCount: 'Waiting ({count}/4)',
             emptySeat: 'Empty',
             kickConfirm: 'Kick',
-            networkError: 'Network error'
+            networkError: 'Network error',
+            pauseBtn: '⏸ Pause',
+            resumeBtn: '▶ Resume',
+            pausedBanner: '⏸ Paused',
+            pausedTitle: 'Game Paused',
+            pausedByText: 'Paused by {name}',
+            resumeGameBtn: '▶ Resume Game',
+            pausedToast: '⏸ {name} paused the game',
+            resumedToast: '▶ {name} resumed the game',
+            gamePausedHint: 'Game is paused'
         },
         zh: {
             appTitle: '♠ 红心大战 ♥',
@@ -162,7 +171,16 @@
             waitingCount: '等待中 ({count}/4)',
             emptySeat: '空位',
             kickConfirm: '移出',
-            networkError: '网络错误，请稍后重试'
+            networkError: '网络错误，请稍后重试',
+            pauseBtn: '⏸ 暂停',
+            resumeBtn: '▶ 继续',
+            pausedBanner: '⏸ 已暂停',
+            pausedTitle: '游戏已暂停',
+            pausedByText: '由 {name} 暂停',
+            resumeGameBtn: '▶ 继续游戏',
+            pausedToast: '⏸ {name} 暂停了游戏',
+            resumedToast: '▶ {name} 恢复了游戏',
+            gamePausedHint: '游戏已暂停'
         }
     };
 

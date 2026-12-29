@@ -922,6 +922,12 @@ button:disabled {
     background: rgba(194, 31, 44, 0.38);
 }
 
+#pause-btn.active {
+    background: rgba(245, 197, 66, 0.24);
+    border-color: rgba(245, 197, 66, 0.72);
+    color: #ffe082;
+}
+
 #game-phase {
     font-size: 13px;
     font-weight: 700;
@@ -944,6 +950,12 @@ button:disabled {
     color: #1a1506;
     border-color: #ffe082;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+#turn-banner.paused-banner {
+    background: rgba(245, 197, 66, 0.2);
+    color: #ffe082;
+    border-color: rgba(245, 197, 66, 0.55);
 }
 
 #turn-timer {
@@ -1028,6 +1040,69 @@ button:disabled {
     box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
     max-width: 90vw;
     min-width: min(320px, 86vw);
+}
+
+/* Pause Overlay */
+.pause-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(4, 15, 9, 0.56);
+    backdrop-filter: blur(4px);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 35;
+}
+
+.pause-card {
+    background: var(--glass-dark-strong);
+    border: 1px solid rgba(230, 190, 96, 0.42);
+    border-radius: 18px;
+    padding: 24px 32px;
+    text-align: center;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+    max-width: 88vw;
+    min-width: min(280px, 82vw);
+    animation: modalRise 0.2s ease-out;
+}
+
+.pause-icon {
+    font-size: 36px;
+    line-height: 1;
+    margin-bottom: 10px;
+}
+
+.pause-card h3 {
+    margin: 0 0 6px 0;
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--ivory);
+}
+
+#pause-overlay-by {
+    margin: 0 0 16px 0;
+    font-size: 13.5px;
+    color: var(--brass-bright);
+    font-weight: 600;
+}
+
+#resume-game-btn {
+    padding: 10px 22px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 10px;
+    background: linear-gradient(180deg, #2ecc71 0%, #1e8449 100%);
+    color: white;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(30, 132, 73, 0.4);
+    transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+#resume-game-btn:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
 }
 
 #waiting-room-title {

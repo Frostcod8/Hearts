@@ -155,6 +155,7 @@
                 <button type="button" id="invite-btn" data-i18n="invite" title="Copy room invite link">Invite</button>
                 <button type="button" id="scores-modal-btn" data-i18n="scores" title="View round-by-round scores">Scores</button>
                 <button type="button" id="last-trick-btn" data-i18n="lastTrick" disabled title="View previous trick">Last Trick</button>
+                <button type="button" id="pause-btn" class="hidden" data-i18n="pauseBtn" title="Pause / Resume game">⏸ Pause</button>
                 <button type="button" id="mute-btn" title="Toggle sound">🔊</button>
                 <button type="button" class="lang-toggle-btn">中文</button>
                 <button type="button" id="in-game-profile-btn" data-i18n="profile">Profile</button>
@@ -184,6 +185,16 @@
                     <button type="button" id="fill-bots-btn" class="accent-btn" data-i18n="fillAi">🤖 Fill with AI</button>
                     <button type="button" id="remove-bot-btn" data-i18n="removeAi">- Remove AI</button>
                     <button type="button" id="start-game-btn" class="hidden" data-i18n="startNow">▶ Start Now</button>
+                </div>
+            </div>
+
+            <!-- Pause Overlay -->
+            <div id="pause-overlay" class="pause-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-overlay-title">
+                <div class="pause-card">
+                    <div class="pause-icon" aria-hidden="true">⏸</div>
+                    <h3 id="pause-overlay-title" data-i18n="pausedTitle">Game Paused</h3>
+                    <p id="pause-overlay-by"></p>
+                    <button type="button" id="resume-game-btn" data-i18n="resumeGameBtn">▶ Resume Game</button>
                 </div>
             </div>
 
