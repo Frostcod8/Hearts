@@ -24,10 +24,17 @@ function sortHand(hand) {
     });
 }
 
-function getCardPoints(card) {
+function getCardPenaltyPoints(card) {
     if (card.suit === 'S' && card.rank === 'Q') return 13;
     if (card.suit === 'H') return 1;
     return 0;
+}
+
+function getCardPoints(card, options = {}) {
+    if (options.jackOfDiamonds && card.suit === 'D' && card.rank === 'J') {
+        return -10;
+    }
+    return getCardPenaltyPoints(card);
 }
 
 function isValidCardShape(card) {
@@ -96,14 +103,25 @@ function validatePlayCard({ hand, card, currentTrick, heartsBroken, tricksPlayed
         }
     }
 
-    if (isFirstTrick && getCardPoints(canonicalCard) > 0) {
-        const hasNonPointCards = hand.some(c => getCardPoints(c) === 0);
+    if (isFirstTrick && getCardPenaltyPoints(canonicalCard) > 0) {
+        const hasNonPointCards = hand.some(c => getCardPenaltyPoints(c) === 0);
         if (hasNonPointCards) {
             return { ok: false, error: 'Cannot play points on first trick' };
         }
     }
 
     return { ok: true, card: canonicalCard };
+}
+
+function getLegalCards({ hand, currentTrick, heartsBroken, tricksPlayed }) {
+    if (!Array.isArray(hand)) return [];
+    return hand.filter(card => validatePlayCard({
+        hand,
+        card,
+        currentTrick,
+        heartsBroken,
+        tricksPlayed
+    }).ok);
 }
 
 function getTrickWinner(trick, leadSuit) {
@@ -150,17 +168,25 @@ function rankPlayers(players, targetScore = 100) {
     });
 }
 
-module.exports = {
+const HeartsRules = {
     SUITS,
     RANKS,
     createDeck,
     sortHand,
+    getCardPenaltyPoints,
     getCardPoints,
     isValidCardShape,
     findCardInHand,
     validatePassCards,
     validatePlayCard,
+    getLegalCards,
     getTrickWinner,
     getPassTargetIndex,
     rankPlayers
 };
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = HeartsRules;
+} else if (typeof window !== 'undefined') {
+    window.HeartsRules = HeartsRules;
+}

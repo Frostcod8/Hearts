@@ -8,35 +8,56 @@ const DEFAULT_AVATAR = `data:image/svg+xml;base64,${btoa(
     )
 )}`;
 
-const PASS_DIRECTION_LABELS = [
-    'Pass: Left ←',
-    'Pass: Right →',
-    'Pass: Across ↑',
-    'Hold (No Pass)'
-];
+function t(key, vars) {
+    return window.HeartsI18n ? window.HeartsI18n.t(key, vars) : key;
+}
 
 // Screens & Modals
 const loginScreen = document.getElementById('login-screen');
 const lobbyScreen = document.getElementById('lobby-screen');
 const gameScreen = document.getElementById('game-screen');
 const profileModal = document.getElementById('profile-modal');
+const guestProfileNote = document.getElementById('guest-profile-note');
+const profileAvatarWrapper = document.getElementById('profile-avatar-wrapper');
+const passwordModal = document.getElementById('password-modal');
+const passwordModalTitle = document.getElementById('password-modal-title');
+const passwordModalForm = document.getElementById('password-modal-form');
+const joinRoomPasswordInput = document.getElementById('join-room-password');
+const passwordCancelBtn = document.getElementById('password-cancel-btn');
 const scoreboardModal = document.getElementById('scoreboard');
 const scoreListEl = document.getElementById('score-list');
 const closeScoreBtn = document.getElementById('close-score');
+const roundHistoryModal = document.getElementById('round-history-modal');
+const roundHistorySummaryEl = document.getElementById('round-history-summary');
+const roundHistoryTableWrap = document.getElementById('round-history-table-wrap');
+const closeRoundHistoryBtn = document.getElementById('close-round-history-btn');
+const lastTrickModal = document.getElementById('last-trick-modal');
+const lastTrickSummaryEl = document.getElementById('last-trick-summary');
+const lastTrickCardsEl = document.getElementById('last-trick-cards');
+const closeLastTrickBtn = document.getElementById('close-last-trick-btn');
 
 // Auth UI
 const authForm = document.getElementById('auth-form');
 const usernameInput = document.getElementById('username');
 const passwordInput = document.getElementById('password');
 const authBtn = document.getElementById('auth-btn');
+const guestBtn = document.getElementById('guest-btn');
 const tabLogin = document.getElementById('tab-login');
 const tabRegister = document.getElementById('tab-register');
 const statusMsg = document.getElementById('status-msg');
 
 // Lobby UI
 const roomListEl = document.getElementById('room-list');
+const leaderboardListEl = document.getElementById('leaderboard-list');
+const refreshLeaderboardBtn = document.getElementById('refresh-leaderboard-btn');
+const quickAiBtn = document.getElementById('quick-ai-btn');
 const createRoomForm = document.getElementById('create-room-form');
 const newRoomNameInput = document.getElementById('new-room-name');
+const newRoomPasswordInput = document.getElementById('new-room-password');
+const ruleTargetScoreEl = document.getElementById('rule-target-score');
+const ruleAiDifficultyEl = document.getElementById('rule-ai-difficulty');
+const ruleJackDiamondsEl = document.getElementById('rule-jack-diamonds');
+const rulePrivateRoomEl = document.getElementById('rule-private-room');
 const createRoomBtn = document.getElementById('create-room-btn');
 const lobbyUsernameEl = document.getElementById('lobby-username');
 const showProfileBtn = document.getElementById('show-profile-btn');
@@ -53,16 +74,35 @@ const currentAvatarImg = document.getElementById('current-avatar');
 const avatarOptions = document.querySelectorAll('.avatar-option');
 
 // Game UI
+const tableEl = document.querySelector('.table');
 const myHandEl = document.getElementById('my-hand');
 const trickAreaEl = document.getElementById('trick-area');
 const passBtn = document.getElementById('pass-btn');
 const leaveRoomBtn = document.getElementById('leave-room-btn');
+const inviteBtn = document.getElementById('invite-btn');
+const scoresModalBtn = document.getElementById('scores-modal-btn');
+const lastTrickBtn = document.getElementById('last-trick-btn');
+const muteBtn = document.getElementById('mute-btn');
+const botControlsBar = document.getElementById('bot-controls-bar');
+const waitingRoomTitle = document.getElementById('waiting-room-title');
+const waitingRoomRulesEl = document.getElementById('waiting-room-rules');
+const hostBotActions = document.getElementById('host-bot-actions');
+const addBotBtn = document.getElementById('add-bot-btn');
+const fillBotsBtn = document.getElementById('fill-bots-btn');
+const removeBotBtn = document.getElementById('remove-bot-btn');
 const startGameBtn = document.getElementById('start-game-btn');
 const notificationArea = document.getElementById('notification-area');
 const gamePhaseEl = document.getElementById('game-phase');
+const turnBannerEl = document.getElementById('turn-banner');
+const turnTimerEl = document.getElementById('turn-timer');
 const passDirectionEl = document.getElementById('pass-direction');
 const heartsBrokenBadge = document.getElementById('hearts-broken-badge');
 const passArrowEl = document.getElementById('pass-arrow');
+const tapHintEl = document.getElementById('tap-hint');
+const autoPlayBanner = document.getElementById('autoplay-banner');
+const autoPlayToggleBtn = document.getElementById('autoplay-toggle-btn');
+const spectatorBadge = document.getElementById('spectator-badge');
+const switchViewBtn = document.getElementById('switch-view-btn');
 const roundScoreListEl = document.getElementById('round-score-list');
 const totalScoreListEl = document.getElementById('total-score-list');
 const moonChoiceModal = document.getElementById('moon-choice-modal');
@@ -72,13 +112,26 @@ const moonAddBtn = document.getElementById('moon-add');
 const effectOverlay = document.getElementById('effect-overlay');
 const qsEffectEl = document.getElementById('qs-effect');
 const heartBreakEffectEl = document.getElementById('heart-break-effect');
+const emoteToggleBtn = document.getElementById('emote-toggle-btn');
+const emotePicker = document.getElementById('emote-picker');
+const emoteOptions = document.querySelectorAll('.emote-option');
+const langToggleBtns = document.querySelectorAll('.lang-toggle-btn');
 
 // State
 let myUsername = null;
+let myIsGuest = false;
 let myStats = null;
 let currentRoomId = null;
+let currentRoomState = null;
+let latestRoomsList = [];
+let latestLeaderboard = [];
+let latestGameState = null;
 let myPlayerIndex = -1;
+let spectatorPerspective = 0;
 let selectedCards = [];
+let newlyReceivedKeys = new Set();
+let newCardsTimer = null;
+let armedCardKey = null;
 let hasPassedThisRound = false;
 let currentPhase = 'waiting';
 let passDirection = 0;
@@ -86,13 +139,55 @@ let myHandData = [];
 let selectedAvatar = null;
 let isLoginMode = true;
 let isOperationInProgress = false;
+let pendingSoloAi = false;
+let pendingPasswordRoomId = null;
+let pendingInviteRoomId = new URLSearchParams(window.location.search).get('room');
+let wasMyTurn = false;
+let shouldAnimateDeal = false;
 let effectTimer = null;
 let moonTimer = null;
+let tableShakeTimer = null;
 let notificationTimer = null;
 let countdownInterval = null;
+let turnTimerInterval = null;
+const emoteTimers = new Map();
+const seatReactTimers = new Map();
 const operationCooldowns = new Map();
 
+// --- i18n Initialization ---
+if (window.HeartsI18n) {
+    window.HeartsI18n.applyToDom();
+}
+
+langToggleBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+        if (!window.HeartsI18n) return;
+        window.HeartsI18n.toggleLang();
+        authBtn.textContent = isLoginMode ? t('tabLogin') : t('tabRegister');
+        renderRoomList(latestRoomsList);
+        renderLeaderboard(latestLeaderboard);
+        if (currentRoomState) renderRoomUI(currentRoomState);
+        if (latestGameState) updateGameUI(latestGameState);
+    });
+});
+
 // --- Utilities ---
+function isTouchDevice() {
+    return window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 768;
+}
+
+function cardKey(card) {
+    return `${card.suit}-${card.rank}`;
+}
+
+function getPassDirectionLabel(dir) {
+    if (dir === 0) return t('passLeft');
+    if (dir === 1) return t('passRight');
+    if (dir === 2) return t('passAcross');
+    if (dir === 3) return t('passHold');
+    return '';
+}
+
 function setButtonLoading(button, isLoading) {
     if (!button) return;
     if (isLoading) {
@@ -100,7 +195,7 @@ function setButtonLoading(button, isLoading) {
             button.dataset.originalText = button.textContent;
         }
         button.disabled = true;
-        button.textContent = 'Loading...';
+        button.textContent = '...';
     } else {
         button.disabled = false;
         if (button.dataset.originalText) {
@@ -147,32 +242,159 @@ function getAuthToken() {
     return localStorage.getItem('hearts_token');
 }
 
-function getUsernameFromToken() {
-    if (myUsername) return myUsername;
+function parseTokenPayload() {
     const token = getAuthToken();
     if (!token) return null;
-
     try {
         const parts = token.split('.');
         if (parts.length < 2) return null;
         const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
         const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
-        const payload = JSON.parse(atob(padded));
-        myUsername = payload.username || null;
-        return myUsername;
+        return JSON.parse(atob(padded));
     } catch (e) {
         return null;
     }
 }
 
+function getUsernameFromToken() {
+    if (myUsername) return myUsername;
+    const payload = parseTokenPayload();
+    if (payload && payload.username) {
+        myUsername = payload.username;
+        myIsGuest = Boolean(payload.isGuest);
+        return myUsername;
+    }
+    return null;
+}
+
+function getBaseSeatIndex() {
+    return myPlayerIndex === -1 ? spectatorPerspective : myPlayerIndex;
+}
+
 function getPositionId(seatIndex) {
-    const relativeIndex = myPlayerIndex === -1
-        ? seatIndex
-        : (seatIndex - myPlayerIndex + 4) % 4;
+    const base = getBaseSeatIndex();
+    const relativeIndex = (seatIndex - base + 4) % 4;
     if (relativeIndex === 0) return 'player-me';
     if (relativeIndex === 1) return 'player-left';
     if (relativeIndex === 2) return 'player-top';
     return 'player-right';
+}
+
+function updateMuteButtonIcon() {
+    if (!window.HeartsSound) return;
+    muteBtn.textContent = window.HeartsSound.isMuted() ? '🔇' : '🔊';
+}
+updateMuteButtonIcon();
+
+muteBtn.addEventListener('click', () => {
+    if (!window.HeartsSound) return;
+    const muted = window.HeartsSound.toggleMute();
+    updateMuteButtonIcon();
+    showToast(muted ? 'Sound muted' : 'Sound enabled', 'info');
+});
+
+function updateHandLayoutOverlap() {
+    const count = myHandData.length;
+    if (count <= 1) {
+        document.documentElement.style.setProperty('--card-overlap', '0px');
+        return;
+    }
+
+    let suitTransitions = 0;
+    if (window.innerWidth > 640) {
+        for (let i = 1; i < count; i++) {
+            if (myHandData[i].suit !== myHandData[i - 1].suit) {
+                suitTransitions += 1;
+            }
+        }
+    }
+
+    const styles = getComputedStyle(document.documentElement);
+    const cardWidth = parseFloat(styles.getPropertyValue('--card-width')) || 70;
+    const suitGapTotal = suitTransitions * 8;
+    const availableWidth = Math.max(260, window.innerWidth - 28 - suitGapTotal);
+    const idealVisibleStep = Math.min(cardWidth * 0.56, (availableWidth - cardWidth) / (count - 1));
+    const minStep = Math.max(18, idealVisibleStep);
+    const overlap = Math.min(-6, Math.round(minStep - cardWidth));
+    document.documentElement.style.setProperty('--card-overlap', `${overlap}px`);
+}
+
+window.addEventListener('resize', () => {
+    if (armedCardKey && !isTouchDevice()) {
+        clearArmedCard();
+        if (myHandData.length > 0) renderHand();
+        return;
+    }
+    if (myHandData.length > 0) {
+        updateHandLayoutOverlap();
+    }
+});
+
+function isMyTurnNow() {
+    return Boolean(
+        latestGameState &&
+        currentPhase === 'playing' &&
+        myPlayerIndex !== -1 &&
+        latestGameState.currentTurn === myPlayerIndex &&
+        latestGameState.currentTrick.length < 4
+    );
+}
+
+function evaluateCardLegality(card) {
+    if (!window.HeartsRules || !latestGameState) {
+        return { ok: true };
+    }
+    return window.HeartsRules.validatePlayCard({
+        hand: myHandData,
+        card,
+        currentTrick: latestGameState.currentTrick,
+        heartsBroken: latestGameState.heartsBroken,
+        tricksPlayed: latestGameState.tricksPlayed
+    });
+}
+
+function clearArmedCard() {
+    armedCardKey = null;
+    tapHintEl.classList.add('hidden');
+    tapHintEl.textContent = '';
+}
+
+function clearNewCardsHighlight() {
+    if (newCardsTimer) {
+        clearTimeout(newCardsTimer);
+        newCardsTimer = null;
+    }
+    newlyReceivedKeys.clear();
+}
+
+function updateTurnTimerDisplay() {
+    if (!latestGameState || !latestGameState.turnDeadline) {
+        turnTimerEl.classList.add('hidden');
+        turnTimerEl.classList.remove('timer-warn', 'timer-danger');
+        return;
+    }
+    const remainingSec = Math.max(0, Math.ceil((latestGameState.turnDeadline - Date.now()) / 1000));
+    turnTimerEl.textContent = `⏱ ${remainingSec}s`;
+    turnTimerEl.classList.remove('hidden', 'timer-warn', 'timer-danger');
+    if (remainingSec <= 5) {
+        turnTimerEl.classList.add('timer-danger');
+    } else if (remainingSec <= 10) {
+        turnTimerEl.classList.add('timer-warn');
+    }
+}
+
+function startTurnTimerLoop() {
+    if (turnTimerInterval) clearInterval(turnTimerInterval);
+    updateTurnTimerDisplay();
+    turnTimerInterval = setInterval(updateTurnTimerDisplay, 250);
+}
+
+function stopTurnTimerLoop() {
+    if (turnTimerInterval) {
+        clearInterval(turnTimerInterval);
+        turnTimerInterval = null;
+    }
+    turnTimerEl.classList.add('hidden');
 }
 
 function resetLocalGameUI() {
@@ -180,9 +402,17 @@ function resetLocalGameUI() {
         clearInterval(countdownInterval);
         countdownInterval = null;
     }
+    stopTurnTimerLoop();
+    clearNewCardsHighlight();
     myPlayerIndex = -1;
+    spectatorPerspective = 0;
+    currentRoomState = null;
+    latestGameState = null;
     selectedCards = [];
+    clearArmedCard();
     hasPassedThisRound = false;
+    wasMyTurn = false;
+    shouldAnimateDeal = false;
     currentPhase = 'waiting';
     passDirection = 0;
     myHandData = [];
@@ -191,15 +421,28 @@ function resetLocalGameUI() {
     trickAreaEl.innerHTML = '';
     roundScoreListEl.innerHTML = '';
     totalScoreListEl.innerHTML = '';
-    gamePhaseEl.textContent = 'Phase: Waiting';
+    gamePhaseEl.textContent = t('waitingCount', { count: 0 });
+    turnBannerEl.classList.add('hidden');
+    turnBannerEl.classList.remove('my-turn');
     passDirectionEl.textContent = '';
     heartsBrokenBadge.classList.add('hidden');
     passArrowEl.className = 'hidden';
     passBtn.classList.add('hidden');
     passBtn.disabled = true;
+    autoPlayBanner.classList.add('hidden');
+    autoPlayToggleBtn.classList.add('hidden');
+    autoPlayToggleBtn.classList.remove('active');
+    spectatorBadge.classList.add('hidden');
+    switchViewBtn.classList.add('hidden');
+    botControlsBar.classList.add('hidden');
+    hostBotActions.classList.add('hidden');
     startGameBtn.classList.add('hidden');
+    lastTrickBtn.disabled = true;
     moonChoiceModal.classList.add('hidden');
     scoreboardModal.classList.add('hidden');
+    roundHistoryModal.classList.add('hidden');
+    lastTrickModal.classList.add('hidden');
+    emotePicker.classList.add('hidden');
     document.getElementById('my-score').textContent = 'Score: 0';
 
     ['player-me', 'player-left', 'player-top', 'player-right'].forEach(posId => {
@@ -207,7 +450,14 @@ function resetLocalGameUI() {
         if (!el) return;
         el.classList.remove('active-turn', 'disconnected');
         el.querySelector('.avatar-img').src = DEFAULT_AVATAR;
-        el.querySelector('.avatar-name').textContent = posId === 'player-me' ? 'Me' : 'Empty';
+        el.querySelector('.avatar-name').textContent = posId === 'player-me' ? 'Me' : t('emptySeat');
+        const miniScore = el.querySelector('.player-mini-score');
+        if (miniScore) {
+            miniScore.classList.add('hidden');
+            miniScore.textContent = '';
+        }
+        const kickBtn = el.querySelector('.kick-seat-btn');
+        if (kickBtn) kickBtn.classList.add('hidden');
         const backContainer = el.querySelector('.card-back-container');
         if (backContainer) backContainer.innerHTML = '';
     });
@@ -218,7 +468,7 @@ tabLogin.addEventListener('click', () => {
     isLoginMode = true;
     tabLogin.classList.add('active');
     tabRegister.classList.remove('active');
-    authBtn.textContent = 'Login';
+    authBtn.textContent = t('tabLogin');
     statusMsg.textContent = '';
 });
 
@@ -226,7 +476,7 @@ tabRegister.addEventListener('click', () => {
     isLoginMode = false;
     tabRegister.classList.add('active');
     tabLogin.classList.remove('active');
-    authBtn.textContent = 'Register';
+    authBtn.textContent = t('tabRegister');
     statusMsg.textContent = '';
 });
 
@@ -261,6 +511,7 @@ authForm.addEventListener('submit', async (event) => {
             if (isLoginMode) {
                 localStorage.setItem('hearts_token', data.token);
                 myUsername = data.user.username;
+                myIsGuest = false;
                 connectSocket(data.token);
             } else {
                 tabLogin.click();
@@ -270,10 +521,35 @@ authForm.addEventListener('submit', async (event) => {
             statusMsg.textContent = data.error || 'Error occurred';
         }
     } catch (e) {
-        statusMsg.textContent = 'Network error';
+        statusMsg.textContent = t('networkError');
     } finally {
         isOperationInProgress = false;
         setButtonLoading(authBtn, false);
+    }
+});
+
+guestBtn.addEventListener('click', async () => {
+    if (isOperationInProgress) return;
+    isOperationInProgress = true;
+    setButtonLoading(guestBtn, true);
+    statusMsg.textContent = '';
+
+    try {
+        const res = await fetch('/api/guest', { method: 'POST' });
+        const data = await res.json();
+        if (data.success && data.token) {
+            localStorage.setItem('hearts_token', data.token);
+            myUsername = data.user.username;
+            myIsGuest = true;
+            connectSocket(data.token);
+        } else {
+            statusMsg.textContent = data.error || 'Failed to start guest session';
+        }
+    } catch (e) {
+        statusMsg.textContent = t('networkError');
+    } finally {
+        isOperationInProgress = false;
+        setButtonLoading(guestBtn, false);
     }
 });
 
@@ -287,7 +563,7 @@ function connectSocket(token) {
 
 const savedToken = getAuthToken();
 if (savedToken) {
-    myUsername = getUsernameFromToken();
+    getUsernameFromToken();
     statusMsg.textContent = 'Auto-logging in...';
     connectSocket(savedToken);
 }
@@ -296,8 +572,84 @@ logoutBtn.addEventListener('click', () => {
     localStorage.removeItem('hearts_token');
     currentRoomId = null;
     myUsername = null;
+    myIsGuest = false;
     socket.disconnect();
     location.reload();
+});
+
+// --- Leaderboard ---
+async function loadLeaderboard() {
+    try {
+        const res = await fetch('/api/leaderboard');
+        if (!res.ok) return;
+        const data = await res.json();
+        latestLeaderboard = data.leaderboard || [];
+        renderLeaderboard(latestLeaderboard);
+    } catch (e) {
+        console.error('Failed to load leaderboard:', e);
+    }
+}
+
+function renderLeaderboard(entries) {
+    leaderboardListEl.innerHTML = '';
+    if (!entries || !entries.length) {
+        const li = document.createElement('li');
+        li.className = 'empty-state';
+        li.textContent = t('noLeaderboard');
+        leaderboardListEl.appendChild(li);
+        return;
+    }
+
+    const medals = ['🥇', '🥈', '🥉'];
+    entries.forEach(entry => {
+        const li = document.createElement('li');
+
+        const left = document.createElement('div');
+        left.className = 'lb-left';
+        const rankSpan = document.createElement('span');
+        rankSpan.className = 'lb-rank';
+        rankSpan.textContent = medals[entry.rank - 1] || `#${entry.rank}`;
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'lb-name';
+        nameSpan.textContent = entry.username;
+        left.appendChild(rankSpan);
+        left.appendChild(nameSpan);
+
+        const right = document.createElement('span');
+        right.className = 'lb-meta';
+        const moonStr = entry.shoot_moons > 0 ? ` · 🌙${entry.shoot_moons}` : '';
+        right.textContent = `${entry.wins}W/${entry.games_played}G (${entry.winRate}%)${moonStr}`;
+
+        li.appendChild(left);
+        li.appendChild(right);
+        leaderboardListEl.appendChild(li);
+    });
+}
+
+refreshLeaderboardBtn.addEventListener('click', loadLeaderboard);
+
+// --- Password Modal ---
+passwordModalForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const pwd = joinRoomPasswordInput.value.trim();
+    if (!pendingPasswordRoomId || !pwd) return;
+    socket.emit('joinRoom', { roomId: pendingPasswordRoomId, password: pwd });
+    joinRoomPasswordInput.value = '';
+    passwordModal.classList.add('hidden');
+});
+
+passwordCancelBtn.addEventListener('click', () => {
+    pendingPasswordRoomId = null;
+    joinRoomPasswordInput.value = '';
+    passwordModal.classList.add('hidden');
+});
+
+passwordModal.addEventListener('click', (event) => {
+    if (event.target === passwordModal) {
+        pendingPasswordRoomId = null;
+        joinRoomPasswordInput.value = '';
+        passwordModal.classList.add('hidden');
+    }
 });
 
 // --- Socket Lifecycle ---
@@ -305,15 +657,23 @@ socket.on('connect', () => {
     statusMsg.textContent = '';
     const activeName = getUsernameFromToken();
     if (lobbyUsernameEl && activeName) {
-        lobbyUsernameEl.textContent = activeName;
+        lobbyUsernameEl.textContent = myIsGuest ? `${activeName} (Guest)` : activeName;
     }
 
     loginScreen.classList.add('hidden');
     if (currentRoomId) {
         socket.emit('joinRoom', currentRoomId);
+    } else if (pendingInviteRoomId) {
+        const targetRoom = pendingInviteRoomId;
+        pendingInviteRoomId = null;
+        window.history.replaceState({}, '', window.location.pathname);
+        lobbyScreen.classList.remove('hidden');
+        loadLeaderboard();
+        socket.emit('joinRoom', targetRoom);
     } else {
         lobbyScreen.classList.remove('hidden');
         gameScreen.classList.add('hidden');
+        loadLeaderboard();
     }
 });
 
@@ -324,6 +684,7 @@ socket.on('connect_error', (err) => {
         localStorage.removeItem('hearts_token');
         currentRoomId = null;
         myUsername = null;
+        myIsGuest = false;
         loginScreen.classList.remove('hidden');
         lobbyScreen.classList.add('hidden');
         gameScreen.classList.add('hidden');
@@ -349,19 +710,46 @@ socket.on('activeRoom', ({ roomId, roomName }) => {
     }
 });
 
+socket.on('passwordRequired', ({ roomId, roomName }) => {
+    pendingPasswordRoomId = roomId;
+    passwordModalTitle.textContent = `${t('passPrompt')} (${roomName})`;
+    joinRoomPasswordInput.value = '';
+    passwordModal.classList.remove('hidden');
+    joinRoomPasswordInput.focus();
+});
+
+socket.on('kicked', ({ roomName }) => {
+    currentRoomId = null;
+    resetLocalGameUI();
+    gameScreen.classList.add('hidden');
+    lobbyScreen.classList.remove('hidden');
+    showToast(t('kickedToast', { room: roomName || 'room' }), 'warning');
+    loadLeaderboard();
+});
+
 // --- Lobby Events ---
 socket.on('roomList', (rooms) => {
-    renderRoomList(rooms);
+    latestRoomsList = rooms || [];
+    renderRoomList(latestRoomsList);
 });
 
 socket.on('roomCreated', (roomId) => {
     setButtonLoading(createRoomBtn, false);
+    setButtonLoading(quickAiBtn, false);
     newRoomNameInput.value = '';
+    newRoomPasswordInput.value = '';
     socket.emit('joinRoom', roomId);
+    if (pendingSoloAi) {
+        pendingSoloAi = false;
+        setTimeout(() => socket.emit('fillBots', roomId), 120);
+    }
 });
 
 socket.on('roomState', (room) => {
+    pendingPasswordRoomId = null;
+    passwordModal.classList.add('hidden');
     currentRoomId = room.id;
+    currentRoomState = room;
     lobbyScreen.classList.add('hidden');
     gameScreen.classList.remove('hidden');
     renderRoomUI(room);
@@ -370,12 +758,12 @@ socket.on('roomState', (room) => {
 // --- Game Events ---
 socket.on('gameStarting', ({ countdown }) => {
     if (countdownInterval) clearInterval(countdownInterval);
-    let remaining = Number(countdown) || 3;
-    showNotification(`Game starting in ${remaining}...`, 1100);
+    let remaining = Math.max(1, Math.round(Number(countdown) || 3));
+    showNotification(`${remaining}...`, 1100);
     countdownInterval = setInterval(() => {
         remaining -= 1;
         if (remaining > 0) {
-            showNotification(`Game starting in ${remaining}...`, 1100);
+            showNotification(`${remaining}...`, 1100);
         } else {
             clearInterval(countdownInterval);
             countdownInterval = null;
@@ -383,12 +771,60 @@ socket.on('gameStarting', ({ countdown }) => {
     }, 1000);
 });
 
+socket.on('passedCardsReceived', (cards) => {
+    clearNewCardsHighlight();
+    if (Array.isArray(cards) && cards.length > 0) {
+        cards.forEach(c => newlyReceivedKeys.add(cardKey(c)));
+        showToast(t('newCardsToast'), 'info');
+        newCardsTimer = setTimeout(() => {
+            newlyReceivedKeys.clear();
+            newCardsTimer = null;
+            renderHand();
+        }, 5000);
+    }
+});
+
+socket.on('trickResolved', ({ winnerId, points, hasQS, hasJD }) => {
+    animateTrickCollect(winnerId);
+    if (hasQS) {
+        triggerTableShake();
+    }
+    if (points !== 0) {
+        showScoreFloat(winnerId, points, hasQS, hasJD);
+        triggerSeatReaction(winnerId, points < 0 ? 'bonus-react' : 'hit-react');
+    }
+});
+
+socket.on('autoPlayNotice', ({ username, enabled }) => {
+    if (username === getUsernameFromToken()) {
+        showToast(enabled ? t('autoPlayBanner') : 'Manual control resumed', 'info');
+    }
+});
+
 socket.on('gameState', (state) => {
+    const prevTrickLen = latestGameState ? latestGameState.currentTrick.length : 0;
+    latestGameState = state;
     updateGameUI(state);
+    renderHand();
+
+    if (state.turnDeadline) {
+        startTurnTimerLoop();
+    } else {
+        stopTurnTimerLoop();
+    }
+
+    if (state.currentTrick.length > prevTrickLen && window.HeartsSound) {
+        window.HeartsSound.playCard();
+    }
 });
 
 socket.on('yourHand', (hand) => {
+    const isFreshDeal = Array.isArray(hand) && hand.length === 13 && myHandData.length < 13;
     myHandData = hand;
+    if (isFreshDeal) {
+        shouldAnimateDeal = true;
+    }
+    clearArmedCard();
     renderHand();
 });
 
@@ -396,18 +832,41 @@ socket.on('passAccepted', () => {
     hasPassedThisRound = true;
     setButtonLoading(passBtn, false);
     passBtn.classList.add('hidden');
+    if (window.HeartsSound) window.HeartsSound.playPass();
     showToast('Cards Passed', 'success');
     animatePass();
+    renderHand();
+});
+
+socket.on('playerEmote', ({ playerId, emote }) => {
+    const posId = getPositionId(playerId);
+    const el = document.getElementById(posId);
+    if (!el) return;
+    const bubble = el.querySelector('.emote-bubble');
+    if (!bubble) return;
+
+    if (emoteTimers.has(posId)) {
+        clearTimeout(emoteTimers.get(posId));
+    }
+    bubble.textContent = emote;
+    bubble.classList.remove('hidden');
+    emoteTimers.set(posId, setTimeout(() => {
+        bubble.classList.add('hidden');
+        emoteTimers.delete(posId);
+    }, 2800));
 });
 
 socket.on('gameOver', (results) => {
+    stopTurnTimerLoop();
+    if (window.HeartsSound) window.HeartsSound.playGameOver();
     scoreListEl.innerHTML = '';
     results.forEach(entry => {
         const li = document.createElement('li');
         if (entry.isWinner) li.classList.add('winner-row');
 
         const left = document.createElement('span');
-        left.textContent = `#${entry.rank} ${entry.name}${entry.isWinner ? ' 🏆' : ''}`;
+        const botTag = entry.isBot ? ' 🤖' : '';
+        left.textContent = `#${entry.rank} ${entry.name}${botTag}${entry.isWinner ? ' 🏆' : ''}`;
         const right = document.createElement('span');
         right.textContent = `${entry.score} pts`;
 
@@ -416,6 +875,7 @@ socket.on('gameOver', (results) => {
         scoreListEl.appendChild(li);
     });
     scoreboardModal.classList.remove('hidden');
+    loadLeaderboard();
 });
 
 closeScoreBtn.addEventListener('click', () => {
@@ -424,12 +884,19 @@ closeScoreBtn.addEventListener('click', () => {
 
 socket.on('reset', (msg) => {
     showToast(msg, 'warning');
+    const keepRoom = currentRoomState;
     resetLocalGameUI();
+    if (keepRoom) {
+        currentRoomState = keepRoom;
+        renderRoomUI(keepRoom);
+    }
 });
 
 socket.on('error', (msg) => {
     console.warn('[Server Error]:', msg);
+    pendingSoloAi = false;
     setButtonLoading(createRoomBtn, false);
+    setButtonLoading(quickAiBtn, false);
     setButtonLoading(startGameBtn, false);
     setButtonLoading(passBtn, false);
     showToast(msg, 'error');
@@ -440,6 +907,34 @@ socket.on('updateStats', (stats) => {
 });
 
 // --- Lobby Controls ---
+function readSelectedRoomOptions() {
+    return {
+        targetScore: Number(ruleTargetScoreEl?.value) === 50 ? 50 : 100,
+        aiDifficulty: ruleAiDifficultyEl?.value === 'casual' ? 'casual' : 'expert',
+        jackOfDiamonds: Boolean(ruleJackDiamondsEl?.checked),
+        isPrivate: Boolean(rulePrivateRoomEl?.checked),
+        password: (newRoomPasswordInput?.value || '').trim()
+    };
+}
+
+quickAiBtn.addEventListener('click', () => {
+    if (!checkOperationCooldown('createRoom', 1000)) {
+        showToast('Please wait a moment...', 'warning');
+        return;
+    }
+    const activeName = getUsernameFromToken() || 'Player';
+    const opts = readSelectedRoomOptions();
+    pendingSoloAi = true;
+    setButtonLoading(quickAiBtn, true);
+    socket.emit('createRoom', {
+        name: `${activeName} vs AI`,
+        targetScore: opts.targetScore,
+        aiDifficulty: opts.aiDifficulty,
+        jackOfDiamonds: opts.jackOfDiamonds,
+        isPrivate: true
+    });
+});
+
 createRoomForm.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!checkOperationCooldown('createRoom', 1000)) {
@@ -451,8 +946,10 @@ createRoomForm.addEventListener('submit', (event) => {
         showToast('Please enter a room name', 'warning');
         return;
     }
+    const opts = readSelectedRoomOptions();
+    pendingSoloAi = false;
     setButtonLoading(createRoomBtn, true);
-    socket.emit('createRoom', name);
+    socket.emit('createRoom', { name, ...opts });
 });
 
 function renderRoomList(rooms) {
@@ -460,7 +957,7 @@ function renderRoomList(rooms) {
     if (!rooms || rooms.length === 0) {
         const li = document.createElement('li');
         li.className = 'empty-state';
-        li.textContent = 'No rooms available yet. Create one below!';
+        li.textContent = t('noRooms');
         roomListEl.appendChild(li);
         return;
     }
@@ -468,11 +965,16 @@ function renderRoomList(rooms) {
     rooms.forEach(room => {
         const li = document.createElement('li');
         const info = document.createElement('span');
-        info.textContent = `${room.name} (${room.playerCount}/4) - ${room.status}`;
+        const parts = [`${room.playerCount}/4`];
+        if (room.botCount > 0) parts.push(`${room.botCount} AI`);
+        if (room.rules?.targetScore === 50) parts.push('50pts');
+        if (room.rules?.jackOfDiamonds) parts.push('♦J -10');
+        const lockIcon = room.hasPassword ? '🔒 ' : '';
+        info.textContent = `${lockIcon}${room.name} (${parts.join(' · ')}) - ${room.status}`;
 
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.textContent = room.status === 'playing' && room.playerCount >= 4 ? 'Watch' : 'Join';
+        btn.textContent = room.status === 'playing' && room.playerCount >= 4 ? t('watch') : t('join');
         btn.addEventListener('click', () => socket.emit('joinRoom', room.id));
 
         li.appendChild(info);
@@ -480,6 +982,190 @@ function renderRoomList(rooms) {
         roomListEl.appendChild(li);
     });
 }
+
+// --- Bot Controls, Invite, Auto-Play, Spectator ---
+addBotBtn.addEventListener('click', () => {
+    if (!currentRoomId || !checkOperationCooldown('botAction', 350)) return;
+    socket.emit('addBot', currentRoomId);
+});
+
+fillBotsBtn.addEventListener('click', () => {
+    if (!currentRoomId || !checkOperationCooldown('botAction', 500)) return;
+    socket.emit('fillBots', currentRoomId);
+});
+
+removeBotBtn.addEventListener('click', () => {
+    if (!currentRoomId || !checkOperationCooldown('botAction', 350)) return;
+    socket.emit('removeBot', currentRoomId);
+});
+
+autoPlayBanner.addEventListener('click', () => {
+    socket.emit('toggleAutoPlay', false);
+});
+
+autoPlayToggleBtn.addEventListener('click', () => {
+    const me = latestGameState && myPlayerIndex !== -1 ? latestGameState.players[myPlayerIndex] : null;
+    const nextState = !(me && me.isAutoPlay);
+    socket.emit('toggleAutoPlay', nextState);
+});
+
+switchViewBtn.addEventListener('click', () => {
+    spectatorPerspective = (spectatorPerspective + 1) % 4;
+    if (latestGameState) {
+        updateGameUI(latestGameState);
+    } else if (currentRoomState) {
+        renderRoomUI(currentRoomState);
+    }
+});
+
+inviteBtn.addEventListener('click', async () => {
+    if (!currentRoomId) return;
+    const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(currentRoomId)}`;
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(inviteUrl);
+            showToast(t('inviteCopied'), 'success');
+            return;
+        }
+    } catch (e) {
+        // Fallback below
+    }
+    showToast(`Share link: ${inviteUrl}`, 'info');
+});
+
+// --- Round History & Last Trick Modals ---
+scoresModalBtn.addEventListener('click', () => {
+    renderRoundHistoryModal();
+    roundHistoryModal.classList.remove('hidden');
+});
+
+closeRoundHistoryBtn.addEventListener('click', () => {
+    roundHistoryModal.classList.add('hidden');
+});
+
+roundHistoryModal.addEventListener('click', (event) => {
+    if (event.target === roundHistoryModal) roundHistoryModal.classList.add('hidden');
+});
+
+function renderRoundHistoryModal() {
+    roundHistorySummaryEl.innerHTML = '';
+    roundHistoryTableWrap.innerHTML = '';
+
+    if (!latestGameState || !latestGameState.players) {
+        roundHistorySummaryEl.textContent = 'Game has not started yet.';
+        return;
+    }
+
+    const activePlayers = latestGameState.players.filter(Boolean);
+    const summaryList = document.createElement('ul');
+    summaryList.id = 'score-list';
+    [...activePlayers].sort((a, b) => a.score - b.score).forEach(p => {
+        const li = document.createElement('li');
+        const left = document.createElement('span');
+        left.textContent = p.isBot ? `${p.name} 🤖` : p.name;
+        const right = document.createElement('span');
+        const rSign = p.roundScore >= 0 ? `+${p.roundScore}` : String(p.roundScore);
+        right.textContent = `${p.score} (${rSign})`;
+        li.appendChild(left);
+        li.appendChild(right);
+        summaryList.appendChild(li);
+    });
+    roundHistorySummaryEl.appendChild(summaryList);
+
+    const history = latestGameState.roundHistory || [];
+    if (history.length === 0) {
+        const p = document.createElement('p');
+        p.textContent = 'Round-by-round history will appear after Round 1 finishes.';
+        roundHistoryTableWrap.appendChild(p);
+        return;
+    }
+
+    const table = document.createElement('table');
+    table.className = 'history-table';
+
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    const roundTh = document.createElement('th');
+    roundTh.textContent = '#';
+    headRow.appendChild(roundTh);
+    history[0].scores.forEach(s => {
+        const th = document.createElement('th');
+        th.textContent = s.name;
+        headRow.appendChild(th);
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    history.forEach(entry => {
+        const tr = document.createElement('tr');
+        const tdRound = document.createElement('td');
+        tdRound.textContent = `#${entry.round}`;
+        tr.appendChild(tdRound);
+        entry.scores.forEach(s => {
+            const td = document.createElement('td');
+            const delta = s.roundScore >= 0 ? `+${s.roundScore}` : String(s.roundScore);
+            td.textContent = `${s.totalScore} (${delta})`;
+            tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    roundHistoryTableWrap.appendChild(table);
+}
+
+lastTrickBtn.addEventListener('click', () => {
+    if (!latestGameState || !latestGameState.lastTrick) return;
+    const lt = latestGameState.lastTrick;
+    const ptsLabel = lt.points >= 0 ? `+${lt.points}` : String(lt.points);
+    lastTrickSummaryEl.textContent = `${lt.winnerName} (${ptsLabel} pts)`;
+    lastTrickCardsEl.innerHTML = '';
+
+    lt.cards.forEach(entry => {
+        const item = document.createElement('div');
+        item.className = 'last-trick-item';
+        if (entry.playerId === lt.winnerId) {
+            item.classList.add('trick-winner');
+        }
+        const cardEl = createCardElement(entry.card);
+        const label = document.createElement('div');
+        label.className = 'last-trick-player';
+        label.textContent = entry.playerId === lt.winnerId ? `${entry.name} ★` : entry.name;
+        item.appendChild(cardEl);
+        item.appendChild(label);
+        lastTrickCardsEl.appendChild(item);
+    });
+
+    lastTrickModal.classList.remove('hidden');
+});
+
+closeLastTrickBtn.addEventListener('click', () => {
+    lastTrickModal.classList.add('hidden');
+});
+
+lastTrickModal.addEventListener('click', (event) => {
+    if (event.target === lastTrickModal) lastTrickModal.classList.add('hidden');
+});
+
+// --- Emotes ---
+emoteToggleBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    emotePicker.classList.toggle('hidden');
+});
+
+emoteOptions.forEach(btn => {
+    btn.addEventListener('click', () => {
+        const emote = btn.dataset.emote;
+        socket.emit('sendEmote', emote);
+        emotePicker.classList.add('hidden');
+    });
+});
+
+document.addEventListener('click', (event) => {
+    if (!emotePicker.classList.contains('hidden') && !emotePicker.contains(event.target) && event.target !== emoteToggleBtn) {
+        emotePicker.classList.add('hidden');
+    }
+});
 
 // --- Avatar & Profile ---
 avatarOptions.forEach(opt => {
@@ -568,7 +1254,7 @@ function renderMatchHistory(history) {
     matchHistoryListEl.innerHTML = '';
     if (!history || history.length === 0) {
         const li = document.createElement('li');
-        li.textContent = 'No matches played yet.';
+        li.textContent = t('noHistory');
         matchHistoryListEl.appendChild(li);
         return;
     }
@@ -577,7 +1263,7 @@ function renderMatchHistory(history) {
         const li = document.createElement('li');
         const left = document.createElement('span');
         const moonTag = item.shot_moon ? ' 🌙' : '';
-        left.textContent = `Rank #${item.rank} — ${item.score} pts${moonTag}`;
+        left.textContent = `#${item.rank} — ${item.score} pts${moonTag}`;
 
         const right = document.createElement('span');
         right.textContent = item.match_date ? new Date(item.match_date).toLocaleString() : '';
@@ -593,6 +1279,17 @@ async function showProfile() {
 
     const username = getUsernameFromToken();
     if (!username) return;
+
+    if (myIsGuest) {
+        guestProfileNote.classList.remove('hidden');
+        profileAvatarWrapper.classList.add('hidden');
+        renderProfileStats({ rank: '-', wins: 0, games_played: 0, shoot_moons: 0, busts: 0 });
+        renderMatchHistory([]);
+        return;
+    }
+
+    guestProfileNote.classList.add('hidden');
+    profileAvatarWrapper.classList.remove('hidden');
 
     if (myStats) {
         renderProfileStats(myStats);
@@ -641,9 +1338,84 @@ profileModal.addEventListener('click', (event) => {
     }
 });
 
-// --- Effects ---
+// --- Effects & Animations ---
+function animateTrickCollect(winnerId) {
+    const posId = getPositionId(winnerId);
+    const winnerEl = document.getElementById(posId);
+    const targetAvatar = winnerEl ? winnerEl.querySelector('.avatar-img') : null;
+    if (!targetAvatar) return;
+
+    const targetRect = targetAvatar.getBoundingClientRect();
+    const targetX = targetRect.left + targetRect.width / 2;
+    const targetY = targetRect.top + targetRect.height / 2;
+
+    const trickCards = trickAreaEl.querySelectorAll('.trick-card');
+    trickCards.forEach(cardEl => {
+        const rect = cardEl.getBoundingClientRect();
+        const dx = targetX - (rect.left + rect.width / 2);
+        const dy = targetY - (rect.top + rect.height / 2);
+        cardEl.classList.add('collecting');
+        cardEl.style.transform = `translate(${dx}px, ${dy}px) scale(0.32)`;
+        cardEl.style.opacity = '0';
+    });
+}
+
+function triggerTableShake() {
+    if (!tableEl) return;
+    if (tableShakeTimer) clearTimeout(tableShakeTimer);
+    tableEl.classList.remove('impact-shake');
+    void tableEl.offsetWidth;
+    tableEl.classList.add('impact-shake');
+    tableShakeTimer = setTimeout(() => {
+        tableEl.classList.remove('impact-shake');
+        tableShakeTimer = null;
+    }, 450);
+}
+
+function triggerSeatReaction(playerId, reactionClass) {
+    const posId = getPositionId(playerId);
+    const el = document.getElementById(posId);
+    const container = el ? (el.querySelector('.avatar-container') || el.querySelector('.me-badge')) : null;
+    if (!container) return;
+
+    if (seatReactTimers.has(posId)) {
+        clearTimeout(seatReactTimers.get(posId));
+    }
+    container.classList.remove('hit-react', 'bonus-react');
+    void container.offsetWidth;
+    container.classList.add(reactionClass);
+    seatReactTimers.set(posId, setTimeout(() => {
+        container.classList.remove('hit-react', 'bonus-react');
+        seatReactTimers.delete(posId);
+    }, 520));
+}
+
+function showScoreFloat(winnerId, points, hasQS, hasJD) {
+    const posId = getPositionId(winnerId);
+    const winnerEl = document.getElementById(posId);
+    const anchor = winnerEl ? winnerEl.querySelector('.score-float-anchor') : null;
+    if (!anchor) return;
+
+    const badge = document.createElement('div');
+    badge.className = 'score-float';
+    if (points < 0) {
+        badge.classList.add('bonus');
+        badge.textContent = hasJD ? `✨ ${points} ♦J` : `✨ ${points}`;
+    } else if (hasQS || points >= 13) {
+        badge.classList.add('penalty-big');
+        badge.textContent = `😱 +${points}${hasQS ? ' ♠Q' : ''}`;
+    } else {
+        badge.classList.add('penalty');
+        badge.textContent = `💔 +${points}`;
+    }
+
+    anchor.appendChild(badge);
+    setTimeout(() => badge.remove(), 1500);
+}
+
 socket.on('effect', (data) => {
     if (data.type === 'shootMoon') {
+        if (window.HeartsSound) window.HeartsSound.playShootMoon();
         if (moonTimer) clearTimeout(moonTimer);
         moonAnimation.classList.remove('hidden');
         moonTimer = setTimeout(() => {
@@ -659,8 +1431,11 @@ socket.on('effect', (data) => {
     heartBreakEffectEl.classList.add('hidden');
 
     if (data.type === 'heartsBroken') {
+        if (window.HeartsSound) window.HeartsSound.playHeartsBroken();
         heartBreakEffectEl.classList.remove('hidden');
     } else if (data.type === 'queenSpades') {
+        if (window.HeartsSound) window.HeartsSound.playQueenSpades();
+        triggerTableShake();
         qsEffectEl.classList.remove('hidden');
     } else {
         effectOverlay.classList.add('hidden');
@@ -672,7 +1447,7 @@ socket.on('effect', (data) => {
         heartBreakEffectEl.classList.add('hidden');
         effectOverlay.classList.add('hidden');
         effectTimer = null;
-    }, 2500);
+    }, 1800);
 });
 
 socket.on('shootTheMoonOption', () => {
@@ -700,6 +1475,7 @@ leaveRoomBtn.addEventListener('click', () => {
     resetLocalGameUI();
     gameScreen.classList.add('hidden');
     lobbyScreen.classList.remove('hidden');
+    loadLeaderboard();
 });
 
 startGameBtn.addEventListener('click', () => {
@@ -712,28 +1488,75 @@ startGameBtn.addEventListener('click', () => {
     setTimeout(() => setButtonLoading(startGameBtn, false), 1000);
 });
 
+function renderRuleBadges(room) {
+    waitingRoomRulesEl.innerHTML = '';
+    if (!room || !room.rules) return;
+    const tags = [
+        `${t('targetScoreLabel')}: ${room.rules.targetScore}`,
+        `${t('aiLevelLabel')}: ${room.rules.aiDifficulty === 'casual' ? t('aiCasual') : t('aiExpert')}`
+    ];
+    if (room.rules.jackOfDiamonds) tags.push('♦J -10');
+    if (room.hasPassword) tags.push('🔒');
+    if (room.isPrivate) tags.push(t('privateRoomLabel'));
+
+    tags.forEach(text => {
+        const span = document.createElement('span');
+        span.className = 'rule-badge';
+        span.textContent = text;
+        waitingRoomRulesEl.appendChild(span);
+    });
+}
+
 function renderRoomUI(room) {
     const activeUsername = getUsernameFromToken();
     const mySeat = room.players.findIndex(p => p && p.username === activeUsername);
     myPlayerIndex = mySeat;
 
-    renderSeats(room.players, null);
+    const isSpectator = mySeat === -1;
+    spectatorBadge.classList.toggle('hidden', !isSpectator);
+    switchViewBtn.classList.toggle('hidden', !isSpectator);
+
+    renderSeats(room.players, room.status === 'playing' ? latestGameState : null, room);
 
     const isHost = room.hostId === activeUsername;
-    const isFull = room.players.every(p => p !== null);
-    if (isHost && room.status === 'waiting' && isFull) {
-        startGameBtn.classList.remove('hidden');
-    } else {
-        startGameBtn.classList.add('hidden');
-    }
+    const seatedCount = room.players.filter(p => p !== null).length;
+    const isFull = seatedCount === 4;
 
     if (room.status === 'waiting') {
-        const seatedCount = room.players.filter(p => p !== null).length;
-        gamePhaseEl.textContent = `Room: ${room.name} (${seatedCount}/4 waiting)`;
+        botControlsBar.classList.remove('hidden');
+        waitingRoomTitle.textContent = `${room.name} (${seatedCount}/4)`;
+        renderRuleBadges(room);
+        gamePhaseEl.textContent = t('waitingCount', { count: seatedCount });
+        turnBannerEl.classList.add('hidden');
+        stopTurnTimerLoop();
+
+        if (isHost) {
+            hostBotActions.classList.remove('hidden');
+            addBotBtn.disabled = isFull;
+            fillBotsBtn.disabled = isFull;
+            removeBotBtn.disabled = (room.botCount || 0) === 0;
+            startGameBtn.classList.toggle('hidden', !isFull);
+        } else {
+            hostBotActions.classList.add('hidden');
+            startGameBtn.classList.add('hidden');
+        }
+    } else {
+        botControlsBar.classList.add('hidden');
+        hostBotActions.classList.add('hidden');
+        startGameBtn.classList.add('hidden');
     }
 }
 
-function renderSeats(players, gameState) {
+function renderSeats(players, gameState, roomInfo) {
+    const activeUsername = getUsernameFromToken();
+    const isPlayingNow = Boolean(gameState && gameState.gamePhase && gameState.gamePhase !== 'waiting');
+    const canHostKick = Boolean(
+        !isPlayingNow &&
+        roomInfo &&
+        roomInfo.status === 'waiting' &&
+        roomInfo.hostId === activeUsername
+    );
+
     players.forEach((p, index) => {
         const posId = getPositionId(index);
         const el = document.getElementById(posId);
@@ -741,12 +1564,19 @@ function renderSeats(players, gameState) {
 
         const img = el.querySelector('.avatar-img');
         const nameEl = el.querySelector('.avatar-name');
+        const miniScoreEl = el.querySelector('.player-mini-score');
+        const kickBtn = el.querySelector('.kick-seat-btn');
         const backContainer = el.querySelector('.card-back-container');
 
         if (!p) {
             img.src = DEFAULT_AVATAR;
-            nameEl.textContent = 'Empty';
+            nameEl.textContent = t('emptySeat');
             el.classList.remove('active-turn', 'disconnected');
+            if (miniScoreEl) {
+                miniScoreEl.classList.add('hidden');
+                miniScoreEl.textContent = '';
+            }
+            if (kickBtn) kickBtn.classList.add('hidden');
             if (backContainer) backContainer.innerHTML = '';
             return;
         }
@@ -763,6 +1593,9 @@ function renderSeats(players, gameState) {
         }
 
         let label = p.name;
+        if (p.isAutoPlay && !p.isBot) {
+            label += ' 🤖';
+        }
         if (gameState && gameState.gamePhase === 'passing' && p.hasPassed) {
             label += ' ✓';
         }
@@ -771,6 +1604,19 @@ function renderSeats(players, gameState) {
         }
         nameEl.textContent = label;
 
+        if (kickBtn) {
+            if (canHostKick && p.username !== activeUsername) {
+                kickBtn.textContent = `✕ ${t('kickConfirm')}`;
+                kickBtn.classList.remove('hidden');
+                kickBtn.onclick = () => {
+                    socket.emit('kickPlayer', { roomId: roomInfo.id, username: p.username });
+                };
+            } else {
+                kickBtn.classList.add('hidden');
+                kickBtn.onclick = null;
+            }
+        }
+
         if (gameState) {
             if (index === gameState.currentTurn && gameState.gamePhase === 'playing') {
                 el.classList.add('active-turn');
@@ -778,12 +1624,23 @@ function renderSeats(players, gameState) {
                 el.classList.remove('active-turn');
             }
 
+            if (miniScoreEl) {
+                miniScoreEl.classList.remove('hidden');
+                const rSign = p.roundScore >= 0 ? `+${p.roundScore}` : String(p.roundScore);
+                miniScoreEl.textContent = `${p.score} (${rSign})`;
+            }
+
             if (backContainer && posId !== 'player-me') {
                 backContainer.innerHTML = '';
                 if (typeof p.cardCount === 'number' && p.cardCount > 0) {
                     const badge = document.createElement('span');
                     badge.className = 'card-back-badge';
-                    badge.textContent = `🂠 ${p.cardCount}`;
+                    const icon = document.createElement('span');
+                    icon.className = 'card-count-icon';
+                    const countSpan = document.createElement('span');
+                    countSpan.textContent = String(p.cardCount);
+                    badge.appendChild(icon);
+                    badge.appendChild(countSpan);
                     backContainer.appendChild(badge);
                 }
             }
@@ -791,26 +1648,67 @@ function renderSeats(players, gameState) {
     });
 }
 
+function updateTurnBanner(state) {
+    turnBannerEl.classList.remove('hidden', 'my-turn');
+    if (state.gamePhase === 'passing') {
+        if (myPlayerIndex === -1) {
+            turnBannerEl.textContent = t('playersPassing');
+        } else if (hasPassedThisRound) {
+            turnBannerEl.textContent = t('waitingOthersPass');
+        } else {
+            turnBannerEl.textContent = t('selectThree');
+            turnBannerEl.classList.add('my-turn');
+        }
+        return;
+    }
+
+    if (state.gamePhase === 'playing') {
+        const activePlayer = state.players[state.currentTurn];
+        if (myPlayerIndex !== -1 && state.currentTurn === myPlayerIndex && state.currentTrick.length < 4) {
+            turnBannerEl.textContent = t('yourTurn');
+            turnBannerEl.classList.add('my-turn');
+            if (!wasMyTurn && window.HeartsSound) {
+                window.HeartsSound.playYourTurn();
+            }
+            wasMyTurn = true;
+        } else {
+            wasMyTurn = false;
+            turnBannerEl.textContent = activePlayer ? t('turnOf', { name: activePlayer.name }) : '...';
+        }
+        return;
+    }
+
+    wasMyTurn = false;
+    if (state.gamePhase === 'moon_decision') {
+        turnBannerEl.textContent = t('moonDecisionBanner');
+    } else if (state.gamePhase === 'waiting_next_round') {
+        turnBannerEl.textContent = t('nextRoundSoon');
+    } else {
+        turnBannerEl.classList.add('hidden');
+    }
+}
+
 function updateGameUI(state) {
     const previousPhase = currentPhase;
     currentPhase = state.gamePhase;
     passDirection = state.passDirection;
 
+    botControlsBar.classList.add('hidden');
+    lastTrickBtn.disabled = !state.lastTrick;
+
     if (previousPhase !== 'passing' && currentPhase === 'passing') {
         selectedCards = [];
         hasPassedThisRound = false;
+        clearNewCardsHighlight();
+    }
+    if (previousPhase !== currentPhase) {
+        clearArmedCard();
     }
 
-    gamePhaseEl.textContent = `Phase: ${state.gamePhase} (Round ${state.roundNumber + 1})`;
-    passDirectionEl.textContent = PASS_DIRECTION_LABELS[state.passDirection] || '';
+    gamePhaseEl.textContent = t('roundLabel', { n: state.roundNumber + 1 });
+    passDirectionEl.textContent = getPassDirectionLabel(state.passDirection);
+    heartsBrokenBadge.classList.toggle('hidden', !state.heartsBroken);
 
-    if (state.heartsBroken) {
-        heartsBrokenBadge.classList.remove('hidden');
-    } else {
-        heartsBrokenBadge.classList.add('hidden');
-    }
-
-    // Pass Arrow
     passArrowEl.className = '';
     if (state.gamePhase === 'passing') {
         if (state.passDirection === 0) passArrowEl.classList.add('rotate-left');
@@ -821,7 +1719,6 @@ function updateGameUI(state) {
         passArrowEl.classList.add('hidden');
     }
 
-    // Scoreboards (safe DOM construction)
     roundScoreListEl.innerHTML = '';
     totalScoreListEl.innerHTML = '';
 
@@ -847,20 +1744,28 @@ function updateGameUI(state) {
         totalScoreListEl.appendChild(totalLi);
     });
 
-    // Seats & My Score
-    renderSeats(state.players, state);
+    renderSeats(state.players, state, currentRoomState);
     const me = myPlayerIndex !== -1 ? state.players[myPlayerIndex] : null;
     if (me) {
-        document.getElementById('my-score').textContent = `Score: ${me.score} (${me.roundScore})`;
+        const rSign = me.roundScore >= 0 ? `+${me.roundScore}` : String(me.roundScore);
+        document.getElementById('my-score').textContent = `Score: ${me.score} (${rSign})`;
         if (me.hasPassed) {
             hasPassedThisRound = true;
         }
+        autoPlayBanner.classList.toggle('hidden', !me.isAutoPlay);
+        autoPlayToggleBtn.classList.remove('hidden');
+        autoPlayToggleBtn.classList.toggle('active', Boolean(me.isAutoPlay));
+    } else {
+        autoPlayBanner.classList.add('hidden');
+        autoPlayToggleBtn.classList.add('hidden');
     }
 
+    updateTurnBanner(state);
     renderTrick(state.currentTrick);
 
     if (currentPhase === 'passing' && myPlayerIndex !== -1 && !hasPassedThisRound) {
         passBtn.classList.remove('hidden');
+        passBtn.textContent = t('passBtnText', { count: selectedCards.length });
         passBtn.disabled = selectedCards.length !== 3;
     } else {
         passBtn.classList.add('hidden');
@@ -872,27 +1777,55 @@ function updateGameUI(state) {
 }
 
 function renderTrick(trick) {
-    trickAreaEl.innerHTML = '';
-    trick.forEach(play => {
-        const relativeIndex = myPlayerIndex === -1
-            ? play.playerId
-            : (play.playerId - myPlayerIndex + 4) % 4;
+    const base = getBaseSeatIndex();
+    const desiredKeys = trick.map(play => `${play.playerId}:${cardKey(play.card)}`);
+    const existingNodes = new Map();
+    trickAreaEl.querySelectorAll('.trick-card').forEach(node => {
+        existingNodes.set(node.dataset.trickKey, node);
+    });
 
+    // Clear if trick reset or shrunk
+    if (desiredKeys.length === 0) {
+        trickAreaEl.innerHTML = '';
+        return;
+    }
+
+    // Remove stale cards no longer in currentTrick
+    for (const [k, node] of existingNodes.entries()) {
+        if (!desiredKeys.includes(k)) {
+            node.remove();
+            existingNodes.delete(k);
+        }
+    }
+
+    trick.forEach((play, idx) => {
+        const key = desiredKeys[idx];
+        const relativeIndex = (play.playerId - base + 4) % 4;
         let pos = 'right';
         if (relativeIndex === 0) pos = 'bottom';
         else if (relativeIndex === 1) pos = 'left';
         else if (relativeIndex === 2) pos = 'top';
 
-        const cardEl = createCardElement(play.card);
-        cardEl.classList.add('trick-card');
+        let cardEl = existingNodes.get(key);
+        if (!cardEl) {
+            cardEl = createCardElement(play.card);
+            cardEl.classList.add('trick-card');
+            cardEl.dataset.trickKey = key;
+            trickAreaEl.appendChild(cardEl);
+        }
         cardEl.dataset.pos = pos;
-        trickAreaEl.appendChild(cardEl);
+        cardEl.style.zIndex = String(10 + idx);
     });
 }
 
 function createCardElement(card) {
     const el = document.createElement('div');
     el.className = `card ${['H', 'D'].includes(card.suit) ? 'red' : 'black'}`;
+    if (card.suit === 'S' && card.rank === 'Q') {
+        el.classList.add('card-qs');
+    } else if (card.suit === 'D' && card.rank === 'J' && latestGameState?.rules?.jackOfDiamonds) {
+        el.classList.add('card-jd');
+    }
     const suitSymbol = getSuitSymbol(card.suit);
 
     const topCorner = document.createElement('div');
@@ -935,31 +1868,108 @@ function toggleSelection(card, el) {
         if (selectedCards.length < 3) {
             selectedCards.push(card);
             el.classList.add('selected');
+            if (window.HeartsSound) window.HeartsSound.playSelect();
         }
     } else {
         selectedCards.splice(index, 1);
         el.classList.remove('selected');
+        if (window.HeartsSound) window.HeartsSound.playSelect();
     }
+    passBtn.textContent = t('passBtnText', { count: selectedCards.length });
     passBtn.disabled = selectedCards.length !== 3;
 }
 
 function renderHand() {
+    updateHandLayoutOverlap();
     myHandEl.innerHTML = '';
-    myHandData.forEach(card => {
+
+    const myTurn = isMyTurnNow();
+    if (!myTurn && armedCardKey) {
+        clearArmedCard();
+    }
+
+    const animateDeal = shouldAnimateDeal;
+    shouldAnimateDeal = false;
+
+    myHandData.forEach((card, idx) => {
         const cardEl = createCardElement(card);
+        const key = cardKey(card);
+
+        if (idx > 0 && card.suit !== myHandData[idx - 1].suit) {
+            cardEl.classList.add('suit-gap');
+        }
+
+        if (animateDeal) {
+            cardEl.classList.add('card-deal-in');
+            cardEl.style.setProperty('--deal-delay', `${idx * 22}ms`);
+        }
+
+        if (newlyReceivedKeys.has(key)) {
+            cardEl.classList.add('card-new');
+            const newBadge = document.createElement('span');
+            newBadge.className = 'card-new-badge';
+            newBadge.textContent = 'NEW';
+            cardEl.appendChild(newBadge);
+        }
+
+        if (currentPhase === 'passing') {
+            if (hasPassedThisRound) {
+                cardEl.classList.add('card-locked');
+            } else {
+                cardEl.classList.add('card-selectable');
+            }
+            if (selectedCards.some(c => c.suit === card.suit && c.rank === card.rank)) {
+                cardEl.classList.add('selected');
+            }
+        } else if (myTurn) {
+            const check = evaluateCardLegality(card);
+            if (check.ok) {
+                cardEl.classList.add('card-playable');
+                if (armedCardKey === key) {
+                    cardEl.classList.add('card-armed');
+                }
+            } else {
+                cardEl.classList.add('card-disabled');
+                cardEl.dataset.disabledReason = check.error;
+            }
+        }
+
         cardEl.addEventListener('click', () => {
             if (currentPhase === 'passing') {
                 toggleSelection(card, cardEl);
-            } else if (currentPhase === 'playing') {
+                return;
+            }
+
+            if (currentPhase === 'playing') {
+                if (!isMyTurnNow()) {
+                    showToast('Not your turn yet', 'info');
+                    return;
+                }
+
+                const check = evaluateCardLegality(card);
+                if (!check.ok) {
+                    showToast(check.error, 'warning');
+                    return;
+                }
+
+                if (isTouchDevice() && armedCardKey !== key) {
+                    armedCardKey = key;
+                    tapHintEl.textContent = t('tapAgainPlay', { card: `${card.rank}${getSuitSymbol(card.suit)}` });
+                    tapHintEl.classList.remove('hidden');
+                    if (window.HeartsSound) window.HeartsSound.playSelect();
+                    renderHand();
+                    return;
+                }
+
                 if (!checkOperationCooldown('playCard', 300)) {
                     return;
                 }
+                clearArmedCard();
+                clearNewCardsHighlight();
                 socket.emit('playCard', card);
             }
         });
-        if (selectedCards.some(c => c.suit === card.suit && c.rank === card.rank)) {
-            cardEl.classList.add('selected');
-        }
+
         myHandEl.appendChild(cardEl);
     });
 }
