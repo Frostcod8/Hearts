@@ -405,11 +405,16 @@ function createAuthRouter({ db, config, onAvatarUpdated, onCosmeticsUpdated }) {
                     [cleanUsername]
                 ),
                 db.get(
-                    `SELECT COUNT(*) AS total_matches,
+                    `WITH dedup AS (
+                        SELECT username, match_date, score, MIN(rank) AS rank
+                        FROM match_history
+                        WHERE username = ?
+                        GROUP BY username, match_date, score
+                     )
+                     SELECT COUNT(*) AS total_matches,
                             AVG(score) AS avg_score,
                             SUM(CASE WHEN rank <= 2 THEN 1 ELSE 0 END) AS top2_count
-                     FROM match_history
-                     WHERE username = ?`,
+                     FROM dedup`,
                     [cleanUsername]
                 )
             ]);
