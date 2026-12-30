@@ -4,8 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="description" content="Hearts Online — Classic 4-player multiplayer Hearts card game with smart AI bots, custom rules, and responsive tabletop play.">
-    <meta name="theme-color" content="#0f3d23">
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230f3d23'/%3E%3Ctext x='50' y='68' font-size='58' text-anchor='middle' fill='%23ef5350'%3E%E2%99%A5%3C/text%3E%3C/svg%3E">
+    <meta name="theme-color" content="#0f3322">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="红心大战">
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -65,8 +70,18 @@
                         <label class="rule-field">
                             <span data-i18n="targetScoreLabel">Target</span>
                             <select id="rule-target-score">
-                                <option value="100" selected>100</option>
-                                <option value="50">50</option>
+                                <option value="100" data-i18n="target100" selected>100</option>
+                                <option value="50" data-i18n="target50">50</option>
+                                <option value="30" data-i18n="target30">30</option>
+                                <option value="1" data-i18n="targetBlitz1">⚡ 1-Round Blitz</option>
+                            </select>
+                        </label>
+                        <label class="rule-field">
+                            <span data-i18n="seriesLabel">Series</span>
+                            <select id="rule-series-length">
+                                <option value="1" data-i18n="seriesSingle" selected>Single</option>
+                                <option value="3" data-i18n="seriesBo3">🏆 BO3 Cup</option>
+                                <option value="5" data-i18n="seriesBo5">🏆 BO5 Cup</option>
                             </select>
                         </label>
                         <label class="rule-field">
@@ -122,6 +137,11 @@
                     <button type="button" class="lb-tab active" data-lb-tab="elo" data-i18n="lbTabElo">🏆 ELO</button>
                     <button type="button" class="lb-tab" data-lb-tab="rivalry" data-i18n="lbTabRivalry">😈 Rivalry</button>
                     <button type="button" class="lb-tab" data-lb-tab="moons" data-i18n="lbTabMoons">🌙 Moons</button>
+                </div>
+                <div class="leaderboard-period-bar" id="leaderboard-period-bar">
+                    <button type="button" class="lb-period-btn active" data-lb-period="all" data-i18n="periodAll">All-Time</button>
+                    <button type="button" class="lb-period-btn" data-lb-period="month" data-i18n="periodMonth">Month</button>
+                    <button type="button" class="lb-period-btn" data-lb-period="week" data-i18n="periodWeek">Week</button>
                 </div>
                 <ul id="leaderboard-list"></ul>
             </div>
@@ -206,6 +226,10 @@
                             <button type="button" class="sound-pack-btn" data-sound-pack="classic" data-i18n="soundClassic">Classic</button>
                             <button type="button" class="sound-pack-btn" data-sound-pack="arcade" data-i18n="soundArcade">8-Bit</button>
                         </div>
+                        <div class="appearance-section-label" data-i18n="hapticsLabel">Haptics</div>
+                        <div class="sound-pack-row">
+                            <button type="button" id="haptics-toggle-btn" class="sound-pack-btn active" data-i18n="hapticsOn">📳 On</button>
+                        </div>
                     </div>
                 </div>
                 <button type="button" id="mute-btn" title="Toggle sound">🔊</button>
@@ -250,6 +274,20 @@
             <div id="bounty-choice-card" class="variant-action-card hidden">
                 <div class="variant-action-title" data-i18n="bountyPickTitle">🎯 Choose Secret Bounty (-6 pts)</div>
                 <div id="bounty-choice-btns" class="bounty-choice-btns"></div>
+            </div>
+            <!-- Pre-Round Trash-Talk Flag Bar (Non-blocking) -->
+            <div id="flag-picker-bar" class="flag-picker-bar hidden">
+                <span class="flag-prompt-label" data-i18n="flagPromptLabel">🚩 Call a Flag:</span>
+                <button type="button" class="flag-opt-btn" data-flag-id="zero" data-i18n="flagZero">🛡️ Zero Pts</button>
+                <button type="button" class="flag-opt-btn" data-flag-id="moon" data-i18n="flagMoon">🌙 Shoot Moon</button>
+                <button type="button" class="flag-opt-btn" data-flag-id="feedQs" data-i18n="flagFeedQs">😈 Feed ♠Q</button>
+                <button type="button" class="flag-opt-btn" data-flag-id="dodgeQs" data-i18n="flagDodgeQs">🙏 Dodge ♠Q</button>
+                <button type="button" id="flag-dismiss-btn" class="flag-dismiss-btn" title="Dismiss">✕</button>
+            </div>
+            <!-- Spectator ♠Q Betting Card -->
+            <div id="spectator-guess-card" class="spectator-guess-card hidden">
+                <div class="spectator-guess-title" data-i18n="spectatorGuessTitle">🔮 Spectator Bet: Who eats ♠Q this round?</div>
+                <div id="spectator-guess-btns" class="spectator-guess-btns"></div>
             </div>
             <!-- Opponent Throw-Item Picker -->
             <div id="throw-picker" class="throw-picker hidden" role="menu">
@@ -413,6 +451,7 @@
             <div class="modal-content large">
                 <h2 data-i18n="gameOverTitle">🏆 Game Over</h2>
                 <p id="elo-status-note" class="elo-status-note hidden"></p>
+                <div id="series-summary-box" class="series-summary-box hidden"></div>
                 <ul id="score-list"></ul>
                 <div id="match-highlights" class="match-highlights hidden"></div>
                 <div id="match-review-summary" class="round-review-box hidden"></div>
@@ -448,8 +487,18 @@
                         <label class="rule-field">
                             <span data-i18n="targetScoreLabel">Target</span>
                             <select id="edit-rule-target-score">
-                                <option value="100">100</option>
-                                <option value="50">50</option>
+                                <option value="100" data-i18n="target100">100</option>
+                                <option value="50" data-i18n="target50">50</option>
+                                <option value="30" data-i18n="target30">30</option>
+                                <option value="1" data-i18n="targetBlitz1">⚡ 1-Round Blitz</option>
+                            </select>
+                        </label>
+                        <label class="rule-field">
+                            <span data-i18n="seriesLabel">Series</span>
+                            <select id="edit-rule-series-length">
+                                <option value="1" data-i18n="seriesSingle">Single</option>
+                                <option value="3" data-i18n="seriesBo3">🏆 BO3 Cup</option>
+                                <option value="5" data-i18n="seriesBo5">🏆 BO5 Cup</option>
                             </select>
                         </label>
                         <label class="rule-field">

@@ -1,0 +1,30 @@
+{
+  "name": "红心大战 · Hearts Online",
+  "short_name": "红心大战",
+  "description": "Friends multiplayer Hearts card game with AI bots, ELO rankings, party variants, and 2v2 team mode.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b2218",
+  "theme_color": "#0f3322",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

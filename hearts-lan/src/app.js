@@ -81,6 +81,18 @@ function createApp(configOverrides = {}) {
 
     const { notifyAvatarUpdated, notifyCosmeticsUpdated } = registerSocketHandlers({ io, db, rooms, config });
 
+    app.get('/sw.js', (req, res) => {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.type('application/javascript; charset=utf-8');
+        res.sendFile(path.join(publicDir, 'sw.js'));
+    });
+
+    app.get('/manifest.json', (req, res) => {
+        res.setHeader('Cache-Control', 'no-cache');
+        res.type('application/manifest+json; charset=utf-8');
+        res.sendFile(path.join(publicDir, 'manifest.json'));
+    });
+
     app.use(express.static(publicDir, {
         index: false,
         setHeaders(res, filePath) {

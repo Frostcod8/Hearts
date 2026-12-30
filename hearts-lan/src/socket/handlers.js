@@ -52,6 +52,13 @@ const {
     drawBountyChoices,
     getBountyById,
     evaluateBounty,
+    getRoundFlagById,
+    evaluateRoundFlag,
+    normalizeTargetScore,
+    normalizeSeriesLength,
+    createSeriesState,
+    recordSeriesGame,
+    buildSeriesSummary,
     getTeamScores,
     rankTeamPlayers,
     shouldAiDoubleCard
@@ -569,11 +576,19 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         room.pendingDoubleHolders.clear();
         room.bounties.clear();
         room.lastTrickPenalty = 0;
+        room.roundFlags.clear();
+        room.roundQsTakenBy = null;
+        room.roundQsFedBy = null;
+        room.spectatorGuesses.clear();
+        room.spectatorGuessResolved = false;
 
         const sortedByScore = [...room.players].filter(Boolean).sort((a, b) => a.score - b.score);
         room.roundStartLeaderId = sortedByScore.length > 0 ? sortedByScore[0].id : null;
 
         if (room.roundNumber === 0) {
+            if (room.series && room.series.isComplete) {
+                room.series = createSeriesState(room.rules.seriesLength);
+            }
             room.matchStats = createMatchStats();
             room.lastRoundReview = null;
             room.readyNextSet.clear();
@@ -825,7 +840,38 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 });
 
                 if (hasQS) {
+                    room.roundQsTakenBy = winnerId;
+                    const qsPlay = trickSnapshotWithPlayer.find(item => item.card.suit === 'S' && item.card.rank === 'Q');
+                    if (qsPlay && qsPlay.player && qsPlay.player.id !== winnerId) {
+                        room.roundQsFedBy = qsPlay.player.id;
+                    }
                     io.to(room.id).emit('effect', { type: 'queenSpades' });
+
+                    if (!room.spectatorGuessResolved) {
+                        room.spectatorGuessResolved = true;
+                        if (room.spectatorGuesses.size > 0) {
+                            const guessWinners = [];
+                            for (const entry of room.spectatorGuesses.values()) {
+                                if (entry.targetSeat === winnerId) {
+                                    guessWinners.push(entry.username);
+                                }
+                            }
+                            io.to(room.id).emit('spectatorGuessResolved', {
+                                victimSeat: winnerId,
+                                victimName: winner.name,
+                                winners: guessWinners,
+                                totalGuesses: room.spectatorGuesses.size
+                            });
+                            if (guessWinners.length > 0) {
+                                io.to(room.id).emit('danmaku', {
+                                    sender: '🔮',
+                                    text: `神算观战 ${guessWinners.slice(0, 3).join('、')} 猜中 ${winner.name} 吃♠Q！`,
+                                    isSpectator: true,
+                                    timestamp: Date.now()
+                                });
+                            }
+                        }
+                    }
                 }
 
                 room.scheduleTimer(() => {
@@ -1158,13 +1204,58 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             });
         }
 
+        // Evaluate Pre-Round Trash-Talk Flags (Prophecy vs Backfire)
+        if (room.roundFlags.size > 0) {
+            const flagResults = [];
+            for (const entry of room.roundFlags.values()) {
+                const p = room.players[entry.seatId];
+                if (!p) continue;
+                const succeeded = evaluateRoundFlag(entry.flagId, {
+                    player: p,
+                    moonShooter: room.lastRoundMoonShooter,
+                    roundQsTakenBy: room.roundQsTakenBy,
+                    roundQsFedBy: room.roundQsFedBy
+                });
+                const pStat = ensurePlayerMatchStat(room.matchStats, p.username);
+                if (succeeded) {
+                    pStat.prophecyHits += 1;
+                    room.matchStats.highlights.push({
+                        priority: 125,
+                        textZh: `🔮 神预言：第 ${room.roundNumber + 1} 轮 ${p.name} 赛前立下「${entry.nameZh}」，居然真做到了！`,
+                        textEn: `🔮 Prophecy! R${room.roundNumber + 1} ${p.name} called "${entry.nameEn}" and nailed it!`
+                    });
+                } else {
+                    pStat.backfires += 1;
+                    room.matchStats.highlights.push({
+                        priority: 115,
+                        textZh: `🤡 光速打脸：第 ${room.roundNumber + 1} 轮 ${p.name} 喊着「${entry.nameZh}」，结果惨遭翻车！`,
+                        textEn: `🤡 Backfired! R${room.roundNumber + 1} ${p.name} boasted "${entry.nameEn}" and crashed!`
+                    });
+                }
+                flagResults.push({
+                    seatId: p.id,
+                    username: p.username,
+                    name: p.name,
+                    flagId: entry.flagId,
+                    icon: entry.icon,
+                    nameZh: entry.nameZh,
+                    nameEn: entry.nameEn,
+                    succeeded
+                });
+            }
+            io.to(room.id).emit('flagResults', {
+                round: room.roundNumber + 1,
+                results: flagResults
+            });
+        }
+
         // Apply round scores
         room.players.forEach(p => {
             p.score += p.roundScore;
         });
 
         // Phase 3: Exact Target Reset (hitting targetScore exactly resets to half!)
-        if (room.rules.exactReset) {
+        if (room.rules.exactReset && room.rules.targetScore >= 30) {
             const halfTarget = Math.floor(room.rules.targetScore / 2);
             if (room.rules.teamMode) {
                 const { totals } = getTeamScores(room.players);
@@ -1198,16 +1289,18 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             }
         }
 
-        let gameOver = false;
-        if (room.rules.teamMode) {
-            const { totals } = getTeamScores(room.players);
-            if (totals[0] >= room.rules.targetScore || totals[1] >= room.rules.targetScore) {
-                gameOver = true;
+        let gameOver = room.rules.targetScore === 1;
+        if (!gameOver) {
+            if (room.rules.teamMode) {
+                const { totals } = getTeamScores(room.players);
+                if (totals[0] >= room.rules.targetScore || totals[1] >= room.rules.targetScore) {
+                    gameOver = true;
+                }
+            } else {
+                room.players.forEach(p => {
+                    if (p.score >= room.rules.targetScore) gameOver = true;
+                });
             }
-        } else {
-            room.players.forEach(p => {
-                if (p.score >= room.rules.targetScore) gameOver = true;
-            });
         }
 
         room.roundHistory.push({
@@ -1231,7 +1324,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 aiDifficulty: room.rules.aiDifficulty
             });
             const titles = assignMatchTitles(rankedResults, room.matchStats);
-            const highlights = getTopHighlights(room.matchStats, 2);
+            const highlights = getTopHighlights(room.matchStats, 3);
 
             const publicResults = rankedResults.map(entry => {
                 const change = eloCalc.applied ? eloCalc.changes[entry.username] : null;
@@ -1239,6 +1332,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     ? (room.rules.aiDifficulty === 'casual' ? 1050 : 1250)
                     : (eloMap[entry.username] ?? entry.player?.elo ?? 1200);
                 const eloAfter = change ? change.after : baseElo;
+                const pStat = room.matchStats.byUsername[entry.username] || {};
                 return {
                     name: entry.name,
                     username: entry.username,
@@ -1252,9 +1346,16 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     eloAfter,
                     eloDelta: change ? change.delta : 0,
                     tier: getEloTier(eloAfter),
-                    title: titles[entry.username] || null
+                    title: titles[entry.username] || null,
+                    prophecyHits: pStat.prophecyHits || 0,
+                    backfires: pStat.backfires || 0
                 };
             });
+
+            if (room.rules.seriesLength > 1) {
+                recordSeriesGame(room.series, publicResults, room.matchStats);
+            }
+            const seriesSummary = buildSeriesSummary(room.series);
 
             await persistMatchResults(rankedResults, eloCalc, room.matchStats);
 
@@ -1274,7 +1375,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 results: publicResults,
                 highlights,
                 eloApplied: eloCalc.applied,
-                lastRoundReview: room.lastRoundReview
+                lastRoundReview: room.lastRoundReview,
+                series: seriesSummary
             });
 
             for (const p of room.players) {
@@ -1366,7 +1468,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 const cleanRoomName = sanitizeString(rawName, config.roomNameMaxLength) || `${username}'s Room`;
                 const password = isObj ? sanitizeString(payload.password, config.roomPasswordMaxLength) : '';
                 const isPrivate = isObj ? Boolean(payload.isPrivate) : false;
-                const targetScore = isObj && Number(payload.targetScore) === 50 ? 50 : config.targetScore;
+                const targetScore = normalizeTargetScore(isObj ? payload.targetScore : config.targetScore, config.targetScore);
+                const seriesLength = normalizeSeriesLength(isObj ? payload.seriesLength : 1);
                 const jackOfDiamonds = isObj ? Boolean(payload.jackOfDiamonds) : false;
                 const aiDifficulty = isObj && payload.aiDifficulty === 'casual' ? 'casual' : 'expert';
                 const exactReset = isObj ? Boolean(payload.exactReset) : false;
@@ -1390,6 +1493,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     password,
                     isPrivate,
                     targetScore,
+                    seriesLength,
                     jackOfDiamonds,
                     aiDifficulty,
                     exactReset,
@@ -1839,6 +1943,69 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             }
         });
 
+        socket.on('declareFlag', (flagId) => {
+            try {
+                const { room, player } = findRoomAndPlayerBySocket(socket.id);
+                if (!room || !player || room.status !== 'playing') return;
+                if (room.gamePhase !== 'playing' && room.gamePhase !== 'doubling') return;
+                if (room.tricksPlayed >= 2) {
+                    return socket.emit('error', 'Too late to declare a flag this round');
+                }
+                if (room.roundFlags.has(player.id)) return;
+                const flagDef = getRoundFlagById(flagId);
+                if (!flagDef) return socket.emit('error', 'Invalid flag option');
+
+                const entry = {
+                    seatId: player.id,
+                    username: player.username,
+                    name: player.name,
+                    flagId: flagDef.id,
+                    icon: flagDef.icon,
+                    nameZh: flagDef.nameZh,
+                    nameEn: flagDef.nameEn
+                };
+                room.roundFlags.set(player.id, entry);
+                io.to(room.id).emit('flagDeclared', entry);
+                io.to(room.id).emit('gameState', room.getPublicState());
+            } catch (error) {
+                logError('declareFlag', error, { username, flagId });
+            }
+        });
+
+        socket.on('spectatorGuessQs', ({ roomId, targetSeat } = {}) => {
+            try {
+                const targetRoomId = typeof roomId === 'string' && rooms[roomId]
+                    ? roomId
+                    : Array.from(socket.rooms).find(r => r.startsWith('room_') && rooms[r]);
+                const room = targetRoomId ? rooms[targetRoomId] : null;
+                if (!room || room.status !== 'playing') return;
+
+                // Only spectators (not seated players) may place spectator ♠Q bets
+                if (room.findPlayerByUsername(username)) {
+                    return socket.emit('error', 'Seated players cannot use spectator betting');
+                }
+                if (room.spectatorGuessResolved || room.roundQsTakenBy !== null || room.tricksPlayed >= 5) {
+                    return socket.emit('error', 'Spectator guessing is closed for this round');
+                }
+                const seatNum = Number(targetSeat);
+                if (!Number.isInteger(seatNum) || seatNum < 0 || seatNum > 3 || !room.players[seatNum]) {
+                    return socket.emit('error', 'Invalid target seat');
+                }
+
+                const targetPlayer = room.players[seatNum];
+                const entry = {
+                    username,
+                    targetSeat: seatNum,
+                    targetName: targetPlayer.name
+                };
+                room.spectatorGuesses.set(username, entry);
+                socket.emit('spectatorGuessAck', entry);
+                io.to(room.id).emit('gameState', room.getPublicState());
+            } catch (error) {
+                logError('spectatorGuessQs', error, { username, roomId, targetSeat });
+            }
+        });
+
         socket.on('syncRoomState', (roomId) => {
             try {
                 const room = (roomId && rooms[roomId]) || findRoomByUsername(username);
@@ -1866,6 +2033,8 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                                 socket.emit('bountyOptions', { round: room.roundNumber + 1, choices: slot.options });
                             }
                         }
+                    } else if (room.spectatorGuesses.has(username)) {
+                        socket.emit('spectatorGuessAck', room.spectatorGuesses.get(username));
                     }
                 }
             } catch (error) {

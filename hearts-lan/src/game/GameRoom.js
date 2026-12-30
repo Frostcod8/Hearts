@@ -1,7 +1,13 @@
 const { createRoundMemory } = require('./ai');
 const { createMatchStats, computeCosmetics } = require('./rivalry');
 const { createRoundReviewLog } = require('./review');
-const { getTeamScores } = require('./variants');
+const {
+    getTeamScores,
+    normalizeTargetScore,
+    normalizeSeriesLength,
+    createSeriesState,
+    buildSeriesSummary
+} = require('./variants');
 
 function createBotAvatar(bgTop, bgBottom, ringColor, svgInner) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${bgTop}"/><stop offset="100%" stop-color="${bgBottom}"/></linearGradient></defs><circle cx="50" cy="50" r="49" fill="url(#bg)"/><circle cx="50" cy="50" r="46" fill="none" stroke="${ringColor}" stroke-opacity="0.5" stroke-width="2"/>${svgInner}</svg>`;
@@ -46,7 +52,8 @@ class GameRoom {
         this.password = typeof options.password === 'string' ? options.password : '';
         this.isPrivate = Boolean(options.isPrivate);
         this.rules = {
-            targetScore: Number(options.targetScore) === 50 ? 50 : 100,
+            targetScore: normalizeTargetScore(options.targetScore, 100),
+            seriesLength: normalizeSeriesLength(options.seriesLength),
             jackOfDiamonds: Boolean(options.jackOfDiamonds),
             aiDifficulty: options.aiDifficulty === 'casual' ? 'casual' : 'expert',
             exactReset: Boolean(options.exactReset),
@@ -88,6 +95,14 @@ class GameRoom {
         this.bounties = new Map();
         this.roundStartLeaderId = null;
         this.lastTrickPenalty = 0;
+
+        // Pre-round Trash-Talk Flags, Spectator ♠Q Guess & Multi-Game Series State
+        this.roundFlags = new Map();
+        this.roundQsTakenBy = null;
+        this.roundQsFedBy = null;
+        this.spectatorGuesses = new Map();
+        this.spectatorGuessResolved = false;
+        this.series = createSeriesState(this.rules.seriesLength);
 
         // Pause state
         this.paused = false;
@@ -388,8 +403,10 @@ class GameRoom {
 
     updateRules(options = {}) {
         if (this.status !== 'waiting' || !options || typeof options !== 'object') return false;
+        const nextSeriesLen = normalizeSeriesLength(options.seriesLength);
         this.rules = {
-            targetScore: Number(options.targetScore) === 50 ? 50 : 100,
+            targetScore: normalizeTargetScore(options.targetScore, 100),
+            seriesLength: nextSeriesLen,
             jackOfDiamonds: Boolean(options.jackOfDiamonds),
             aiDifficulty: options.aiDifficulty === 'casual' ? 'casual' : 'expert',
             exactReset: Boolean(options.exactReset),
@@ -398,6 +415,7 @@ class GameRoom {
             chaosMode: Boolean(options.chaosMode),
             teamMode: Boolean(options.teamMode)
         };
+        this.series = createSeriesState(nextSeriesLen);
         const botElo = this.rules.aiDifficulty === 'casual' ? 1050 : 1250;
         this.players.forEach(p => {
             if (p && p.isBot) {
@@ -436,6 +454,12 @@ class GameRoom {
         this.bounties.clear();
         this.roundStartLeaderId = null;
         this.lastTrickPenalty = 0;
+        this.roundFlags.clear();
+        this.roundQsTakenBy = null;
+        this.roundQsFedBy = null;
+        this.spectatorGuesses.clear();
+        this.spectatorGuessResolved = false;
+        this.series = createSeriesState(this.rules.seriesLength);
 
         this.players.forEach(p => {
             if (!p) return;
@@ -489,6 +513,26 @@ class GameRoom {
         this.bounties.clear();
         this.roundStartLeaderId = null;
         this.lastTrickPenalty = 0;
+        this.roundFlags.clear();
+        this.roundQsTakenBy = null;
+        this.roundQsFedBy = null;
+        this.spectatorGuesses.clear();
+        this.spectatorGuessResolved = false;
+    }
+
+    getSpectatorGuessSummary() {
+        const counts = [0, 0, 0, 0];
+        for (const entry of this.spectatorGuesses.values()) {
+            if (Number.isInteger(entry.targetSeat) && entry.targetSeat >= 0 && entry.targetSeat < 4) {
+                counts[entry.targetSeat] += 1;
+            }
+        }
+        return {
+            total: this.spectatorGuesses.size,
+            counts,
+            closed: this.spectatorGuessResolved || this.tricksPlayed >= 5 || this.roundQsTakenBy !== null,
+            resolvedVictimSeat: this.roundQsTakenBy
+        };
     }
 
     getSummary() {
@@ -513,6 +557,7 @@ class GameRoom {
             hasPassword: Boolean(this.password),
             isPrivate: this.isPrivate,
             rules: this.rules,
+            series: buildSeriesSummary(this.series),
             players: this.players.map(p => (p
                 ? {
                     name: p.name,
@@ -566,6 +611,9 @@ class GameRoom {
             roundNumber: this.roundNumber,
             tricksPlayed: this.tricksPlayed,
             rules: this.rules,
+            series: buildSeriesSummary(this.series),
+            roundFlags: Array.from(this.roundFlags.values()),
+            spectatorGuessSummary: this.getSpectatorGuessSummary(),
             chaosEvent: this.chaosEvent,
             doubledCards: this.doubledCards,
             teamScores: this.rules.teamMode ? getTeamScores(this.players) : null,

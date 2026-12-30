@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#11422a"/>
+      <stop offset="100%" stop-color="#071b12"/>
+    </linearGradient>
+    <linearGradient id="heart" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f04751"/>
+      <stop offset="100%" stop-color="#b91c28"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="110" fill="url(#bg)"/>
+  <rect x="22" y="22" width="468" height="468" rx="90" fill="none" stroke="#f4ce6a" stroke-opacity="0.82" stroke-width="7"/>
+  <rect x="38" y="38" width="436" height="436" rx="76" fill="none" stroke="#f4ce6a" stroke-opacity="0.35" stroke-width="3"/>
+  <g transform="rotate(-7 256 256)">
+    <rect x="138" y="82" width="236" height="338" rx="28" fill="#fcf9f0" stroke="#e4c169" stroke-width="5"/>
+  </g>
+  <path d="M256 376 C158 310 132 232 174 186 C204 154 242 168 256 196 C270 168 308 154 338 186 C380 232 354 310 256 376 Z" fill="url(#heart)"/>
+  <polygon points="212,182 224,144 244,168 256,134 268,168 288,144 300,182" fill="#f4ce6a" stroke="#aa7e20" stroke-width="3"/>
+</svg>

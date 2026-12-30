@@ -27,13 +27,15 @@
         return lines;
     }
 
-    function renderMatchShareCanvas({ roomName, results, highlights, eloApplied, lang }) {
+    function renderMatchShareCanvas({ roomName, results, highlights, eloApplied, series, lang }) {
         const isZh = lang === 'zh';
         const list = Array.isArray(results) ? results.slice(0, 4) : [];
         const isTeamMode = list.some(r => typeof r.teamId === 'number');
+        const isSeriesFinale = Boolean(series && series.isComplete && series.champion);
+        const hasSeriesProgress = Boolean(series && series.length > 1);
 
         const width = 750;
-        const height = isTeamMode ? 1020 : 960;
+        const height = 960 + (isTeamMode ? 76 : 0) + (isSeriesFinale ? 175 : (hasSeriesProgress ? 58 : 0));
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
@@ -41,15 +43,15 @@
 
         // Rich emerald-velvet gradient background
         const bg = ctx.createLinearGradient(0, 0, 0, height);
-        bg.addColorStop(0, '#103b25');
+        bg.addColorStop(0, isSeriesFinale ? '#1b3d24' : '#103b25');
         bg.addColorStop(0.55, '#0b291a');
         bg.addColorStop(1, '#061910');
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, width, height);
 
         // Subtle gold double border
-        ctx.strokeStyle = 'rgba(244, 206, 106, 0.55)';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = isSeriesFinale ? 'rgba(250, 204, 21, 0.78)' : 'rgba(244, 206, 106, 0.55)';
+        ctx.lineWidth = isSeriesFinale ? 3.5 : 3;
         roundRect(ctx, 24, 24, width - 48, height - 48, 22);
         ctx.stroke();
 
@@ -69,10 +71,12 @@
         // Header crest & title
         ctx.textAlign = 'center';
         ctx.fillStyle = '#f4ce6a';
-        ctx.font = '700 38px "Playfair Display", Georgia, serif';
-        const headerTitle = isTeamMode
-            ? (isZh ? '♠ 红心大战 · 2v2 团队战报 ♥' : '♠ HEARTS · 2v2 TEAM REPORT ♥')
-            : (isZh ? '♠ 红心大战 · 战报 ♥' : '♠ HEARTS MATCH REPORT ♥');
+        ctx.font = '700 36px "Playfair Display", Georgia, serif';
+        const headerTitle = isSeriesFinale
+            ? (isZh ? `🏆 红心杯赛 · BO${series.length} 总冠军战报 🏆` : `🏆 HEARTS BO${series.length} CUP FINALE 🏆`)
+            : (isTeamMode
+                ? (isZh ? '♠ 红心大战 · 2v2 团队战报 ♥' : '♠ HEARTS · 2v2 TEAM REPORT ♥')
+                : (isZh ? '♠ 红心大战 · 战报 ♥' : '♠ HEARTS MATCH REPORT ♥'));
         ctx.fillText(headerTitle, width / 2, 104);
 
         ctx.fillStyle = 'rgba(232, 245, 236, 0.78)';
@@ -83,7 +87,10 @@
             hour: '2-digit',
             minute: '2-digit'
         });
-        ctx.fillText(`${roomName || 'Hearts Room'}  ·  ${nowStr}`, width / 2, 144);
+        const seriesTag = hasSeriesProgress
+            ? `  ·  ${isZh ? `杯赛第 ${series.gamesCompleted}/${series.length} 局` : `Cup G${series.gamesCompleted}/${series.length}`}`
+            : '';
+        ctx.fillText(`${roomName || 'Hearts Room'}${seriesTag}  ·  ${nowStr}`, width / 2, 144);
 
         // Divider line
         ctx.strokeStyle = 'rgba(244, 206, 106, 0.35)';
@@ -93,7 +100,70 @@
         ctx.lineTo(width - 80, 170);
         ctx.stroke();
 
-        let y = 196;
+        let y = 194;
+
+        // Series Finale Champion & Nightly Awards Banner
+        if (isSeriesFinale) {
+            const boxH = 152;
+            const grad = ctx.createLinearGradient(56, y, width - 56, y + boxH);
+            grad.addColorStop(0, 'rgba(245, 158, 11, 0.28)');
+            grad.addColorStop(1, 'rgba(234, 179, 8, 0.12)');
+            ctx.fillStyle = grad;
+            roundRect(ctx, 56, y, width - 112, boxH, 16);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.textAlign = 'center';
+            ctx.font = '800 26px "Plus Jakarta Sans", sans-serif';
+            ctx.fillStyle = '#fde68a';
+            const champ = series.champion;
+            const champText = isZh
+                ? `👑 今晚总冠军：${champ.name}（${champ.wins}胜 · 总分 ${champ.totalScore}）`
+                : `👑 Nightly Champion: ${champ.name} (${champ.wins}W · ${champ.totalScore} pts)`;
+            ctx.fillText(champText, width / 2, y + 44);
+
+            const awards = series.awards || {};
+            const awardChips = [];
+            if (awards.topFeeder) awardChips.push(isZh ? `😈 喂猪王: ${awards.topFeeder.name} (×${awards.topFeeder.value})` : `😈 Sniper: ${awards.topFeeder.name}`);
+            if (awards.topVictim) awardChips.push(isZh ? `💸 慈善家: ${awards.topVictim.name} (×${awards.topVictim.value})` : `💸 Magnet: ${awards.topVictim.name}`);
+            if (awards.topMoon) awardChips.push(isZh ? `🌙 射月王: ${awards.topMoon.name}` : `🌙 Moon: ${awards.topMoon.name}`);
+            if (awards.topProphet) awardChips.push(isZh ? `🔮 预言家: ${awards.topProphet.name}` : `🔮 Oracle: ${awards.topProphet.name}`);
+            if (awards.topBackfire) awardChips.push(isZh ? `🤡 打脸王: ${awards.topBackfire.name}` : `🤡 Jinxed: ${awards.topBackfire.name}`);
+
+            ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+            ctx.fillStyle = '#f8fafc';
+            const awardLine = awardChips.slice(0, 3).join('   ·   ') || (isZh ? '今晚大战完美落幕！' : 'What a night at the table!');
+            ctx.fillText(awardLine, width / 2, y + 86);
+
+            const standingLine = (series.standings || []).slice(0, 4).map((s, i) => (
+                `${i + 1}.${s.name}(${s.wins}${isZh ? '胜' : 'W'}/${s.totalScore})`
+            )).join('  ');
+            ctx.font = '500 16px "Plus Jakarta Sans", sans-serif';
+            ctx.fillStyle = 'rgba(226, 243, 232, 0.85)';
+            ctx.fillText(standingLine, width / 2, y + 124);
+
+            y += boxH + 18;
+        } else if (hasSeriesProgress) {
+            ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+            roundRect(ctx, 56, y, width - 112, 44, 12);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.textAlign = 'center';
+            ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+            ctx.fillStyle = '#fde68a';
+            const lead = (series.standings || [])[0];
+            const progressMsg = lead
+                ? (isZh
+                    ? `🏆 BO${series.length} 杯赛进度 (${series.gamesCompleted}/${series.length}) · 暂居榜首：${lead.name} (${lead.wins}胜)`
+                    : `🏆 BO${series.length} Cup (${series.gamesCompleted}/${series.length}) · Leader: ${lead.name} (${lead.wins}W)`)
+                : `🏆 BO${series.length} Cup (${series.gamesCompleted}/${series.length})`;
+            ctx.fillText(progressMsg, width / 2, y + 29);
+            y += 58;
+        }
 
         // 2v2 Team Matchup Banner
         if (isTeamMode) {
@@ -119,7 +189,7 @@
                 ? `${blueTag} ${blueScore} 🏆   vs   ${goldTag} ${goldScore}`
                 : `${blueTag} ${blueScore}   vs   🏆 ${goldTag} ${goldScore}`;
             ctx.fillText(winCrown, width / 2, y + 41);
-            y += 82;
+            y += 78;
         }
 
         // Player Result Cards
@@ -245,6 +315,7 @@
             results: summary?.results,
             highlights: summary?.highlights,
             eloApplied: summary?.eloApplied,
+            series: summary?.series,
             lang
         });
         return canvas.toDataURL('image/png');
@@ -254,7 +325,8 @@
         const dataUrl = preRenderedDataUrl || generateShareCardDataUrl(summary, lang);
         const link = document.createElement('a');
         const stamp = new Date().toISOString().slice(0, 10);
-        link.download = `hearts-report-${stamp}.png`;
+        const prefix = summary?.series?.isComplete ? 'hearts-cup-champion' : 'hearts-report';
+        link.download = `${prefix}-${stamp}.png`;
         link.href = dataUrl;
         document.body.appendChild(link);
         link.click();

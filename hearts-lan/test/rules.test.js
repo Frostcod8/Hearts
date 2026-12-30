@@ -542,4 +542,85 @@ describe('Validation & GameRoom', () => {
         assert.equal(room.updateRules({ targetScore: 100 }), false);
         assert.equal(room.rules.targetScore, 50);
     });
+
+    it('supports pre-round Flags, BO3/BO5 Series, Blitz 1-round/30-pt modes, and 5-axis Playstyle profile', () => {
+        const {
+            evaluateRoundFlag,
+            normalizeTargetScore,
+            normalizeSeriesLength,
+            createSeriesState,
+            recordSeriesGame,
+            buildSeriesSummary
+        } = require('../src/game/variants');
+        const { rankPlayers } = require('../src/game/rules');
+        const { computePlaystyleProfile } = require('../src/game/rivalry');
+
+        // Blitz & 30-pt normalization + no false bust on 1-round Blitz
+        assert.equal(normalizeTargetScore(1), 1);
+        assert.equal(normalizeTargetScore(30), 30);
+        assert.equal(normalizeTargetScore(50), 50);
+        assert.equal(normalizeTargetScore(999, 100), 100);
+        assert.equal(normalizeSeriesLength(3), 3);
+        assert.equal(normalizeSeriesLength(5), 5);
+        assert.equal(normalizeSeriesLength(7), 1);
+
+        const blitzRanked = rankPlayers([
+            { id: 0, name: 'A', username: 'A', score: 0 },
+            { id: 1, name: 'B', username: 'B', score: 26 },
+            { id: 2, name: 'C', username: 'C', score: 0 },
+            { id: 3, name: 'D', username: 'D', score: 0 }
+        ], 1);
+        assert.equal(blitzRanked[0].isWinner, true);
+        assert.equal(blitzRanked.every(r => r.isBust === false), true);
+
+        // Pre-round Flags evaluation
+        const p0 = { id: 0, penaltyPoints: 0 };
+        const p1 = { id: 1, penaltyPoints: 13 };
+        assert.equal(evaluateRoundFlag('zero', { player: p0, moonShooter: null }), true);
+        assert.equal(evaluateRoundFlag('zero', { player: p1, moonShooter: null }), false);
+        assert.equal(evaluateRoundFlag('moon', { player: p1, moonShooter: p1 }), true);
+        assert.equal(evaluateRoundFlag('feedQs', { player: p0, roundQsFedBy: 0, roundQsTakenBy: 1 }), true);
+        assert.equal(evaluateRoundFlag('feedQs', { player: p1, roundQsFedBy: 0, roundQsTakenBy: 1 }), false);
+        assert.equal(evaluateRoundFlag('dodgeQs', { player: p0, roundQsTakenBy: 1 }), true);
+        assert.equal(evaluateRoundFlag('dodgeQs', { player: p1, roundQsTakenBy: 1 }), false);
+
+        // BO3 Series standings & Nightly Champion awards
+        const series = createSeriesState(3);
+        recordSeriesGame(series, [
+            { username: 'alice', name: 'Alice', score: 12, rank: 1, isWinner: true },
+            { username: 'bob', name: 'Bob', score: 52, rank: 2, isWinner: false }
+        ], { byUsername: { alice: { qsFed: 2, prophecyHits: 1 }, bob: { qsTaken: 2, backfires: 1 } } });
+        assert.equal(series.isComplete, false);
+        assert.equal(series.currentGame, 2);
+
+        recordSeriesGame(series, [
+            { username: 'bob', name: 'Bob', score: 18, rank: 1, isWinner: true },
+            { username: 'alice', name: 'Alice', score: 45, rank: 2, isWinner: false }
+        ], { byUsername: { alice: { qsFed: 1 }, bob: { qsTaken: 1 } } });
+        recordSeriesGame(series, [
+            { username: 'alice', name: 'Alice', score: 8, rank: 1, isWinner: true },
+            { username: 'bob', name: 'Bob', score: 60, rank: 2, isWinner: false }
+        ], { byUsername: { alice: { moonsShot: 1 }, bob: { qsTaken: 1 } } });
+
+        const summary = buildSeriesSummary(series);
+        assert.equal(summary.isComplete, true);
+        assert.equal(summary.champion.username, 'alice');
+        assert.equal(summary.champion.wins, 2);
+        assert.equal(summary.awards.topFeeder.username, 'alice');
+        assert.equal(summary.awards.topVictim.username, 'bob');
+        assert.equal(summary.awards.topProphet.username, 'alice');
+        assert.equal(summary.awards.topBackfire.username, 'bob');
+
+        // 5-Axis Playstyle Radar profile
+        const rookieProfile = computePlaystyleProfile({ user: { games_played: 1, wins: 0, elo: 1200 } });
+        assert.equal(rookieProfile.persona.zh, '牌桌新秀');
+        const moonMaster = computePlaystyleProfile({
+            user: { games_played: 20, wins: 12, shoot_moons: 8, busts: 2, elo: 1480 },
+            matchAgg: { total_matches: 20, avg_score: 38, top2_count: 16 },
+            rivalryAgg: { qs_fed_total: 6, hearts_fed_total: 40, moon_blocked_total: 2, matches_together: 15 }
+        });
+        assert.ok(moonMaster.axes.moon >= 85 && moonMaster.axes.moon <= 100);
+        assert.ok(Object.values(moonMaster.axes).every(v => v >= 15 && v <= 100));
+        assert.ok(moonMaster.persona && moonMaster.persona.zh);
+    });
 });
