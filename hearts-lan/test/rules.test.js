@@ -611,16 +611,30 @@ describe('Validation & GameRoom', () => {
         assert.equal(summary.awards.topProphet.username, 'alice');
         assert.equal(summary.awards.topBackfire.username, 'bob');
 
-        // 5-Axis Playstyle Radar profile
+        // 5-Axis Playstyle Radar profile (pure ratio-based & scale-invariant)
         const rookieProfile = computePlaystyleProfile({ user: { games_played: 1, wins: 0, elo: 1200 } });
         assert.equal(rookieProfile.persona.zh, '牌桌新秀');
-        const moonMaster = computePlaystyleProfile({
-            user: { games_played: 20, wins: 12, shoot_moons: 8, busts: 2, elo: 1480 },
-            matchAgg: { total_matches: 20, avg_score: 38, top2_count: 16 },
-            rivalryAgg: { qs_fed_total: 6, hearts_fed_total: 40, moon_blocked_total: 2, matches_together: 15 }
+
+        const p10 = computePlaystyleProfile({
+            user: { games_played: 10, wins: 3, shoot_moons: 5, busts: 4, elo: 1500 },
+            matchAgg: { total_matches: 10, avg_score: 78, top2_count: 4 },
+            rivalryAgg: { qs_fed_total: 10, hearts_fed_total: 70, moon_blocked_total: 2, matches_together: 10 }
         });
-        assert.ok(moonMaster.axes.moon >= 85 && moonMaster.axes.moon <= 100);
-        assert.ok(Object.values(moonMaster.axes).every(v => v >= 15 && v <= 100));
-        assert.ok(moonMaster.persona && moonMaster.persona.zh);
+        const p100 = computePlaystyleProfile({
+            user: { games_played: 100, wins: 30, shoot_moons: 50, busts: 40, elo: 1500 },
+            matchAgg: { total_matches: 100, avg_score: 78, top2_count: 40 },
+            rivalryAgg: { qs_fed_total: 100, hearts_fed_total: 700, moon_blocked_total: 20, matches_together: 100 }
+        });
+        assert.deepEqual(p10.axes, p100.axes);
+        assert.equal(p10.persona.zh, '赌狗射月仙');
+
+        const fortress = computePlaystyleProfile({
+            user: { games_played: 60, wins: 19, shoot_moons: 8, busts: 9, elo: 1450 },
+            matchAgg: { total_matches: 60, avg_score: 65, top2_count: 38 },
+            rivalryAgg: { qs_fed_total: 0, hearts_fed_total: 0, moon_blocked_total: 0, matches_together: 0 }
+        });
+        assert.equal(fortress.persona.zh, '铁壁避险宗师');
+        assert.ok(fortress.axes.safety > fortress.axes.moon);
+        assert.ok(Object.values(fortress.axes).every(v => v >= 15 && v <= 100));
     });
 });

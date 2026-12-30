@@ -294,30 +294,55 @@ function computePlaystyleProfile({ user = {}, matchAgg = {}, rivalryAgg = {} } =
     const histCount = Math.max(0, Number(matchAgg.total_matches) || 0);
     const avgScore = histCount > 0 && Number.isFinite(Number(matchAgg.avg_score))
         ? Number(matchAgg.avg_score)
-        : 55;
+        : 72;
+    const winRate = games > 0 ? Math.min(1, wins / games) : 0.25;
+    const bustRate = games > 0 ? Math.min(1, busts / games) : 0.25;
+    const moonRate = games > 0 ? moons / games : 0;
     const top2Rate = histCount > 0
-        ? (Number(matchAgg.top2_count) || 0) / histCount
-        : (games > 0 ? Math.min(1, (wins / games) * 1.8) : 0.5);
+        ? Math.min(1, (Number(matchAgg.top2_count) || 0) / histCount)
+        : (games > 0 ? Math.min(1, winRate * 1.9) : 0.5);
 
     const qsFed = Number(rivalryAgg.qs_fed_total) || 0;
     const heartsFed = Number(rivalryAgg.hearts_fed_total) || 0;
     const moonBlocked = Number(rivalryAgg.moon_blocked_total) || 0;
-    const rivalMatches = Math.max(1, Number(rivalryAgg.matches_together) || games || 1);
-
-    const winRate = games > 0 ? wins / games : 0.25;
-    const bustRate = games > 0 ? busts / games : 0.25;
+    const rivalMatches = Math.max(0, Number(rivalryAgg.matches_together) || 0);
 
     let axes;
     if (games === 0) {
         axes = { safety: 50, snipe: 50, moon: 40, guard: 50, clutch: 50 };
     } else {
-        const safetyRaw = (1 - Math.min(1, bustRate)) * 58 + Math.max(0, (100 - avgScore) * 0.52);
-        const snipeRaw = qsFed > 0 || heartsFed > 0
-            ? 32 + (qsFed / Math.max(1, rivalMatches)) * 55 + (heartsFed / Math.max(1, rivalMatches)) * 5.2
-            : 35 + winRate * 38;
-        const moonRaw = 22 + (moons / Math.max(1, games)) * 280 + Math.min(28, moons * 6);
-        const guardRaw = 34 + Math.min(36, moonBlocked * 14) + top2Rate * 30;
-        const clutchRaw = 25 + winRate * 95 + top2Rate * 25 + Math.max(-15, Math.min(25, (elo - 1200) / 14));
+        // 1. Safety (避险): pure non-bust ratio + low average-score ratio
+        const nonBustRatio = Math.max(0, 1 - bustRate);
+        const lowScoreRatio = Math.max(0, Math.min(1, (105 - avgScore) / 55));
+        const safetyRaw = 10 + nonBustRatio * 55 + lowScoreRatio * 38;
+
+        // 2. Snipe (喂猪): pure per-match ♠Q & ♥ feed ratio (with neutral win/score ratio fallback before rivalry rows exist)
+        let snipeRaw;
+        if (rivalMatches > 0) {
+            const qsPerGame = qsFed / rivalMatches;
+            const heartsPerGame = heartsFed / rivalMatches;
+            snipeRaw = 24 + Math.min(1, qsPerGame / 1.6) * 49 + Math.min(1, heartsPerGame / 14) * 27;
+        } else {
+            snipeRaw = 32 + Math.min(1, winRate / 0.45) * 32 + lowScoreRatio * 14;
+        }
+
+        // 3. Moon (射月): pure shoot-moon rate per game (no raw count inflation)
+        const moonRaw = 16 + Math.min(1, moonRate / 0.62) * 84;
+
+        // 4. Guard (断月): pure moon-block rate per rival match + top-2 consistency ratio
+        let guardRaw;
+        if (rivalMatches > 0) {
+            const blockPerGame = moonBlocked / rivalMatches;
+            guardRaw = 20 + Math.min(1, blockPerGame / 0.6) * 48 + top2Rate * 32;
+        } else {
+            guardRaw = 18 + top2Rate * 68 + Math.max(0, 0.35 - bustRate) * 28;
+        }
+
+        // 5. Clutch (稳定/统治): pure win rate + top-2 rate + normalized ELO percentile
+        const winRatioScore = Math.min(1, winRate / 0.42) * 44;
+        const top2RatioScore = Math.min(1, top2Rate / 0.72) * 28;
+        const eloRatioScore = Math.max(0, Math.min(1, (elo - 950) / 800)) * 28;
+        const clutchRaw = winRatioScore + top2RatioScore + eloRatioScore;
 
         axes = {
             safety: clampScore(safetyRaw),
@@ -333,10 +358,16 @@ function computePlaystyleProfile({ user = {}, matchAgg = {}, rivalryAgg = {} } =
         persona = { icon: '🌱', zh: '牌桌新秀', en: 'Rising Rookie' };
     } else if (Object.values(axes).every(v => v >= 74)) {
         persona = { icon: '👑', zh: '六边形牌圣', en: 'All-Round Grandmaster' };
+    } else if (axes.moon >= 80 && axes.clutch >= 78) {
+        persona = { icon: '👑', zh: '射月宗师', en: 'Moon Grandmaster' };
     } else {
         const entries = Object.entries(axes).sort((a, b) => b[1] - a[1]);
-        const topAxis = entries[0][0];
-        if (topAxis === 'moon' && moons >= 1) {
+        const [topAxis, topVal] = entries[0];
+        if (topVal < 70) {
+            persona = bustRate >= 0.32
+                ? { icon: '🎲', zh: '牌桌气氛组', en: 'Table Wildcard' }
+                : { icon: '☕', zh: '佛系养生派', en: 'Chill Tactician' };
+        } else if (topAxis === 'moon' && moonRate >= 0.25) {
             persona = { icon: '🌙', zh: '赌狗射月仙', en: 'Moon Daredevil' };
         } else if (topAxis === 'snipe') {
             persona = { icon: '😈', zh: '冷血喂猪手', en: 'Cold-Blooded Sniper' };
@@ -349,7 +380,16 @@ function computePlaystyleProfile({ user = {}, matchAgg = {}, rivalryAgg = {} } =
         }
     }
 
-    return { axes, persona };
+    return {
+        axes,
+        persona,
+        rates: {
+            winPct: Math.round(winRate * 1000) / 10,
+            bustPct: Math.round(bustRate * 1000) / 10,
+            moonPct: Math.round(moonRate * 1000) / 10,
+            top2Pct: Math.round(top2Rate * 1000) / 10
+        }
+    };
 }
 
 module.exports = {
