@@ -386,6 +386,28 @@ class GameRoom {
         return true;
     }
 
+    updateRules(options = {}) {
+        if (this.status !== 'waiting' || !options || typeof options !== 'object') return false;
+        this.rules = {
+            targetScore: Number(options.targetScore) === 50 ? 50 : 100,
+            jackOfDiamonds: Boolean(options.jackOfDiamonds),
+            aiDifficulty: options.aiDifficulty === 'casual' ? 'casual' : 'expert',
+            exactReset: Boolean(options.exactReset),
+            allowDouble: Boolean(options.allowDouble),
+            secretBounty: Boolean(options.secretBounty),
+            chaosMode: Boolean(options.chaosMode),
+            teamMode: Boolean(options.teamMode)
+        };
+        const botElo = this.rules.aiDifficulty === 'casual' ? 1050 : 1250;
+        this.players.forEach(p => {
+            if (p && p.isBot) {
+                p.elo = botElo;
+                p.cosmetics = computeCosmetics({ elo: botElo });
+            }
+        });
+        return true;
+    }
+
     resetGameState() {
         this.clearTimers();
         this.status = 'waiting';

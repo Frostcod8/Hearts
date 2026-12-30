@@ -499,4 +499,47 @@ describe('Validation & GameRoom', () => {
         assert.equal(aiPick.suit, 'D');
         assert.equal(aiPick.rank, '9');
     });
+
+    it('supports cosmetics wardrobe unlocked lists, equipped overrides, and waiting-room updateRules', () => {
+        const { computeCosmetics } = require('../src/game/rivalry');
+        const GameRoom = require('../src/game/GameRoom');
+
+        const rookie = computeCosmetics({
+            wins: 0,
+            elo: 1200,
+            equipped_card_back: 'starlight_gold',
+            equipped_avatar_frame: 'grandmaster'
+        });
+        assert.deepEqual(rookie.unlockedCardBacks, ['classic']);
+        assert.deepEqual(rookie.unlockedAvatarFrames, ['default']);
+        // Locked equipped choices must fall back to unlocked defaults
+        assert.equal(rookie.cardBack, 'classic');
+        assert.equal(rookie.avatarFrame, 'default');
+
+        const veteran = computeCosmetics({
+            wins: 16,
+            shoot_moons: 6,
+            elo: 1520,
+            equipped_card_back: 'crimson_royal',
+            equipped_avatar_frame: 'emerald'
+        });
+        assert.equal(veteran.unlockedCardBacks.length, 4);
+        assert.equal(veteran.unlockedAvatarFrames.length, 4);
+        // Unlocked manual preference must be respected over highest tier
+        assert.equal(veteran.cardBack, 'crimson_royal');
+        assert.equal(veteran.avatarFrame, 'emerald');
+
+        // GameRoom.updateRules works in waiting state and rejects once playing
+        const room = new GameRoom('r_upd', 'Update Test', 'host1', { targetScore: 100 });
+        const ok = room.updateRules({ targetScore: 50, teamMode: true, chaosMode: true, aiDifficulty: 'casual' });
+        assert.equal(ok, true);
+        assert.equal(room.rules.targetScore, 50);
+        assert.equal(room.rules.teamMode, true);
+        assert.equal(room.rules.chaosMode, true);
+        assert.equal(room.rules.aiDifficulty, 'casual');
+
+        room.status = 'playing';
+        assert.equal(room.updateRules({ targetScore: 100 }), false);
+        assert.equal(room.rules.targetScore, 50);
+    });
 });

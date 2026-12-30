@@ -169,7 +169,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         try {
             const [row, agg] = await Promise.all([
                 db.get(
-                    'SELECT avatar, wins, shoot_moons, COALESCE(elo, 1200) AS elo FROM users WHERE username = ?',
+                    'SELECT avatar, wins, shoot_moons, COALESCE(elo, 1200) AS elo, COALESCE(equipped_card_back, \'\') AS equipped_card_back, COALESCE(equipped_avatar_frame, \'\') AS equipped_avatar_frame FROM users WHERE username = ?',
                     [username]
                 ),
                 db.get(
@@ -187,7 +187,9 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                         shoot_moons: row.shoot_moons,
                         elo: nextElo,
                         qs_fed_total: agg?.qs_fed_total || 0,
-                        moon_blocked_total: agg?.moon_blocked_total || 0
+                        moon_blocked_total: agg?.moon_blocked_total || 0,
+                        equipped_card_back: row.equipped_card_back,
+                        equipped_avatar_frame: row.equipped_avatar_frame
                     });
                     const changed =
                         nextAvatar !== seated.avatar ||
@@ -1820,6 +1822,57 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             }
         });
 
+        socket.on('updateRules', ({ roomId, rules } = {}) => {
+            try {
+                const room = roomId ? rooms[roomId] : findRoomByUsername(username);
+                if (!room) return socket.emit('error', 'Room not found');
+                if (room.hostId !== username) return socket.emit('error', 'Only host can update room rules');
+                if (room.status !== 'waiting') return socket.emit('error', 'Cannot change rules during an active game');
+                if (room.updateRules(rules)) {
+                    io.to(room.id).emit('roomState', room.getRoomState());
+                    io.to(room.id).emit('rulesUpdated', { by: username, rules: room.rules });
+                    broadcastLobbyRooms();
+                }
+            } catch (error) {
+                logError('updateRules', error, { username, roomId });
+                socket.emit('error', 'Failed to update room rules');
+            }
+        });
+
+        socket.on('syncRoomState', (roomId) => {
+            try {
+                const room = (roomId && rooms[roomId]) || findRoomByUsername(username);
+                if (!room) return;
+                const player = room.findPlayerByUsername(username);
+                if (player && !player.isBot) {
+                    player.socketId = socket.id;
+                    player.connected = true;
+                    room.clearAbandonedTimer();
+                    socket.join(room.id);
+                }
+                socket.emit('roomState', room.getRoomState());
+                if (room.status === 'playing') {
+                    socket.emit('gameState', room.getPublicState());
+                    if (player) {
+                        socket.emit('yourHand', player.hand);
+                        if (room.gamePhase === 'moon_decision' && room.moonShooterId === player.id) {
+                            socket.emit('shootTheMoonOption');
+                        }
+                        if (room.rules.secretBounty && room.bounties.has(player.id)) {
+                            const slot = room.bounties.get(player.id);
+                            if (slot.chosenId) {
+                                socket.emit('bountyChosen', getBountyById(slot.chosenId));
+                            } else {
+                                socket.emit('bountyOptions', { round: room.roundNumber + 1, choices: slot.options });
+                            }
+                        }
+                    }
+                }
+            } catch (error) {
+                logError('syncRoomState', error, { username, roomId });
+            }
+        });
+
         socket.on('playCard', (card) => handlePlayCard(socket, card));
         socket.on('passCards', (cards) => handlePassCards(socket, cards));
         socket.on('chooseMoonOption', (choice) => handleMoonChoice(socket, choice));
@@ -1872,7 +1925,16 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         }
     }
 
-    return { notifyAvatarUpdated };
+    function notifyCosmeticsUpdated(username) {
+        for (const room of Object.values(rooms)) {
+            const player = room.findPlayerByUsername(username);
+            if (player && !player.isBot && !player.isGuest) {
+                loadAvatarIntoSeat(room, username, false);
+            }
+        }
+    }
+
+    return { notifyAvatarUpdated, notifyCosmeticsUpdated };
 }
 
 module.exports = { registerSocketHandlers, ALLOWED_EMOTES };

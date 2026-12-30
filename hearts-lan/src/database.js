@@ -89,7 +89,9 @@ async function initSchema(db, dbPath) {
             shoot_moons INTEGER DEFAULT 0,
             busts INTEGER DEFAULT 0,
             avatar TEXT,
-            elo INTEGER DEFAULT 1200
+            elo INTEGER DEFAULT 1200,
+            equipped_card_back TEXT DEFAULT '',
+            equipped_avatar_frame TEXT DEFAULT ''
         )`
     );
 
@@ -99,6 +101,12 @@ async function initSchema(db, dbPath) {
     }
     if (!userColumns.some(col => col.name === 'elo')) {
         await execAsync(db, 'ALTER TABLE users ADD COLUMN elo INTEGER DEFAULT 1200');
+    }
+    if (!userColumns.some(col => col.name === 'equipped_card_back')) {
+        await execAsync(db, "ALTER TABLE users ADD COLUMN equipped_card_back TEXT DEFAULT ''");
+    }
+    if (!userColumns.some(col => col.name === 'equipped_avatar_frame')) {
+        await execAsync(db, "ALTER TABLE users ADD COLUMN equipped_avatar_frame TEXT DEFAULT ''");
     }
 
     await execAsync(

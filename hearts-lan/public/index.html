@@ -232,12 +232,12 @@
             </div>
             <!-- Top Safe-Zone Danmaku Lane -->
             <div id="danmaku-lane" class="danmaku-lane" aria-live="polite"></div>
-            <!-- Moon Threat Alert Pill -->
-            <div id="moon-threat-banner" class="moon-threat-banner hidden"></div>
-            <!-- Pre-Match Nemesis / Rivalry Banner -->
-            <div id="rivalry-banner" class="rivalry-banner hidden"></div>
-            <!-- Phase 3: Active Variant HUD (Chaos Event, Doubled Cards, 2v2 Team Score, Active Bounty) -->
-            <div id="variant-status-bar" class="variant-status-bar hidden"></div>
+            <!-- Unified Non-Overlapping Top HUD Stack (Safe on 375px Mobile) -->
+            <div id="table-hud-stack" class="table-hud-stack">
+                <div id="rivalry-banner" class="rivalry-banner hidden"></div>
+                <div id="moon-threat-banner" class="moon-threat-banner hidden"></div>
+                <div id="variant-status-bar" class="variant-status-bar hidden"></div>
+            </div>
             <!-- Phase 3: Open Doubling Prompt -->
             <div id="double-prompt-card" class="variant-action-card hidden">
                 <div id="double-prompt-title" class="variant-action-title"></div>
@@ -272,6 +272,7 @@
                     <button type="button" id="add-bot-btn" data-i18n="addAi">+ Add AI</button>
                     <button type="button" id="fill-bots-btn" class="accent-btn" data-i18n="fillAi">🤖 Fill with AI</button>
                     <button type="button" id="remove-bot-btn" data-i18n="removeAi">- Remove AI</button>
+                    <button type="button" id="edit-rules-btn" data-i18n="editRulesBtn">⚙️ Rules</button>
                     <button type="button" id="start-game-btn" class="hidden" data-i18n="startNow">▶ Start Now</button>
                 </div>
             </div>
@@ -423,6 +424,76 @@
             </div>
         </div>
 
+        <!-- WeChat / Mobile Long-Press Match Report Preview Modal -->
+        <div id="share-preview-modal" class="modal-overlay hidden">
+            <div class="modal-content large">
+                <h2 data-i18n="sharePreviewTitle">📸 Match Report</h2>
+                <p class="share-preview-hint" data-i18n="sharePreviewHint">📱 On WeChat/mobile, long-press the image to save or forward to friends!</p>
+                <div class="share-preview-wrap">
+                    <img id="share-preview-img" class="share-preview-img" alt="Match Report">
+                </div>
+                <div class="scoreboard-actions">
+                    <button type="button" id="download-share-png-btn" class="share-card-btn" data-i18n="downloadPngBtn">⬇️ Download PNG</button>
+                    <button type="button" id="close-share-preview-btn" class="secondary-inline-btn" data-i18n="close">Close</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Waiting-Room Host Edit Rules Modal -->
+        <div id="edit-rules-modal" class="modal-overlay hidden">
+            <div class="modal-content">
+                <h2 data-i18n="editRulesTitle">⚙️ Edit Room Rules</h2>
+                <form id="edit-rules-form" class="edit-rules-form">
+                    <div class="room-options-row">
+                        <label class="rule-field">
+                            <span data-i18n="targetScoreLabel">Target</span>
+                            <select id="edit-rule-target-score">
+                                <option value="100">100</option>
+                                <option value="50">50</option>
+                            </select>
+                        </label>
+                        <label class="rule-field">
+                            <span data-i18n="aiLevelLabel">AI</span>
+                            <select id="edit-rule-ai-difficulty">
+                                <option value="expert" data-i18n="aiExpert">Expert</option>
+                                <option value="casual" data-i18n="aiCasual">Casual</option>
+                            </select>
+                        </label>
+                        <label class="rule-check">
+                            <input type="checkbox" id="edit-rule-jack-diamonds">
+                            <span data-i18n="jackDiamondsLabel">♦J (-10 pts)</span>
+                        </label>
+                    </div>
+                    <div class="room-options-row variants-grid">
+                        <label class="rule-check">
+                            <input type="checkbox" id="edit-rule-exact-reset">
+                            <span data-i18n="exactResetLabel">💯 Exact Reset</span>
+                        </label>
+                        <label class="rule-check">
+                            <input type="checkbox" id="edit-rule-allow-double">
+                            <span data-i18n="allowDoubleLabel">🔥 Open Double</span>
+                        </label>
+                        <label class="rule-check">
+                            <input type="checkbox" id="edit-rule-secret-bounty">
+                            <span data-i18n="secretBountyLabel">🎯 Secret Bounty</span>
+                        </label>
+                        <label class="rule-check">
+                            <input type="checkbox" id="edit-rule-chaos-mode">
+                            <span data-i18n="chaosModeLabel">🎲 Chaos Mode</span>
+                        </label>
+                        <label class="rule-check">
+                            <input type="checkbox" id="edit-rule-team-mode">
+                            <span data-i18n="teamModeLabel">🤝 2v2 Team</span>
+                        </label>
+                    </div>
+                    <div class="modal-actions">
+                        <button type="submit" id="save-edit-rules-btn" data-i18n="saveRulesBtn">Save Rules</button>
+                        <button type="button" id="close-edit-rules-btn" class="secondary-inline-btn" data-i18n="close">Close</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <!-- Shoot the Moon Choice Modal -->
         <div id="moon-choice-modal" class="modal-overlay hidden">
             <div class="modal-content">
@@ -462,6 +533,7 @@
     <script src="cardArt.js"></script>
     <script src="avatars.js"></script>
     <script src="shareCard.js"></script>
+    <script src="wardrobe.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

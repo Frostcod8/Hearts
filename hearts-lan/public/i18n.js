@@ -151,7 +151,19 @@
             bountyActivePrefix: '🎯 Mission',
             bountySuccessToast: '🎯 Bounty completed! {names} earned -6 pts!',
             scoreResetToast: '✨ MIRACLE! {name} hit target exactly — score halved to {score}!',
-            chaosEventToast: '🎲 Chaos Event: {icon} {name} — {desc}'
+            chaosEventToast: '🎲 Chaos Event: {icon} {name} — {desc}',
+            sharePreviewTitle: '📸 Match Report',
+            sharePreviewHint: '📱 Long-press the image to save or forward to WeChat groups!',
+            downloadPngBtn: '⬇️ Download PNG',
+            editRulesBtn: '⚙️ Rules',
+            editRulesTitle: '⚙️ Edit Room Rules',
+            saveRulesBtn: 'Save Rules',
+            rulesUpdatedToast: '⚙️ {by} updated room rules!',
+            passToTeammate: '🤝 Pass: To Teammate ↑',
+            passToTeammateBanner: '🤝 Passing to your TEAMMATE! Send good cards — never ♠Q!',
+            wardrobeEquipped: '✓ Equipped',
+            wardrobeClickEquip: 'Tap to equip',
+            wardrobeSavedToast: '✨ Appearance updated!'
         },
         zh: {
             appTitle: '♠ 红心大战 ♥',
@@ -279,7 +291,7 @@
             aiReviewEmpty: '打完一轮即可查看 AI 吻合度与关键胜负手。',
             aiReviewToast: '🤖 第 {round} 轮 AI 评棋已出炉（点记分板查看）',
             eloUnrankedNote: '单人打 AI 局不计入 ELO 天梯分（需 ≥2 位真人玩家）',
-            profileCosmetics: '已解锁外观',
+            profileCosmetics: '我的衣柜',
             profileRivalries: '好友恩怨档案',
             cardBackLabel: '牌背皮肤',
             avatarFrameLabel: '头像框',
@@ -304,7 +316,19 @@
             bountyActivePrefix: '🎯 悬赏',
             bountySuccessToast: '🎯 悬赏达成！{names} 获得 -6 分奖励！',
             scoreResetToast: '✨ 绝境回血！{name} 刚好命中封顶分，分数减半至 {score} 分！',
-            chaosEventToast: '🎲 本轮混沌事件：{icon} {name} — {desc}'
+            chaosEventToast: '🎲 本轮混沌事件：{icon} {name} — {desc}',
+            sharePreviewTitle: '📸 本局战报图',
+            sharePreviewHint: '📱 微信/手机可直接长按图片保存或转发到群！',
+            downloadPngBtn: '⬇️ 下载原图 PNG',
+            editRulesBtn: '⚙️ 改规则',
+            editRulesTitle: '⚙️ 修改房间规则',
+            saveRulesBtn: '保存规则',
+            rulesUpdatedToast: '⚙️ {by} 更新了房间规则！',
+            passToTeammate: '🤝 传牌：给队友 ↑',
+            passToTeammateBanner: '🤝 本轮传给队友！放心传好牌，千万别传 ♠Q！',
+            wardrobeEquipped: '✓ 佩戴中',
+            wardrobeClickEquip: '点击佩戴',
+            wardrobeSavedToast: '✨ 外观已更换！'
         }
     };
 

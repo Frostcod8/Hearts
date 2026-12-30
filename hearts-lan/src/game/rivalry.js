@@ -19,23 +19,25 @@ function computeCosmetics(stats = {}) {
     const qsFedTotal = Number(stats.qs_fed_total) || 0;
     const moonBlockedTotal = Number(stats.moon_blocked_total) || 0;
 
-    let cardBack = 'classic';
-    if (shootMoons >= 5 || elo >= 1450) {
-        cardBack = 'starlight_gold';
-    } else if (qsFedTotal >= 10 || wins >= 15) {
-        cardBack = 'amethyst_queen';
-    } else if (wins >= 5) {
-        cardBack = 'crimson_royal';
-    }
+    const unlockedCardBacks = ['classic'];
+    if (wins >= 5) unlockedCardBacks.push('crimson_royal');
+    if (qsFedTotal >= 10 || wins >= 15) unlockedCardBacks.push('amethyst_queen');
+    if (shootMoons >= 5 || elo >= 1450) unlockedCardBacks.push('starlight_gold');
 
-    let avatarFrame = 'default';
-    if (elo >= 1500 || shootMoons >= 10) {
-        avatarFrame = 'grandmaster';
-    } else if (wins >= 10 || elo >= 1350) {
-        avatarFrame = 'gold';
-    } else if (wins >= 3) {
-        avatarFrame = 'emerald';
-    }
+    const unlockedAvatarFrames = ['default'];
+    if (wins >= 3) unlockedAvatarFrames.push('emerald');
+    if (wins >= 10 || elo >= 1350) unlockedAvatarFrames.push('gold');
+    if (elo >= 1500 || shootMoons >= 10) unlockedAvatarFrames.push('grandmaster');
+
+    const preferredBack = typeof stats.equipped_card_back === 'string' ? stats.equipped_card_back.trim() : '';
+    const preferredFrame = typeof stats.equipped_avatar_frame === 'string' ? stats.equipped_avatar_frame.trim() : '';
+
+    const cardBack = unlockedCardBacks.includes(preferredBack)
+        ? preferredBack
+        : unlockedCardBacks[unlockedCardBacks.length - 1];
+    const avatarFrame = unlockedAvatarFrames.includes(preferredFrame)
+        ? preferredFrame
+        : unlockedAvatarFrames[unlockedAvatarFrames.length - 1];
 
     const badges = [];
     if (shootMoons >= 3) badges.push('🌙');
@@ -46,6 +48,8 @@ function computeCosmetics(stats = {}) {
     return {
         cardBack,
         avatarFrame,
+        unlockedCardBacks,
+        unlockedAvatarFrames,
         badges,
         tier: getEloTier(elo)
     };
