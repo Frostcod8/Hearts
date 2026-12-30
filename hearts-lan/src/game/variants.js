@@ -164,7 +164,7 @@ function rankTeamPlayers(players, targetScore = 100) {
             teamScore,
             rank: isWinner ? 1 : 3,
             isWinner,
-            isBust: teamScore >= targetScore,
+            isBust: targetScore >= 30 && teamScore >= targetScore,
             shotMoon: Boolean(player.shotMoonInMatch)
         };
     });
@@ -194,13 +194,180 @@ function shouldAiDoubleCard(hand, cardCode) {
     return false;
 }
 
+const VALID_TARGET_SCORES = [1, 30, 50, 100];
+const VALID_SERIES_LENGTHS = [1, 3, 5];
+
+function normalizeTargetScore(value, fallback = 100) {
+    const n = Number(value);
+    if (VALID_TARGET_SCORES.includes(n)) return n;
+    return VALID_TARGET_SCORES.includes(Number(fallback)) ? Number(fallback) : 100;
+}
+
+function normalizeSeriesLength(value) {
+    const n = Number(value);
+    return VALID_SERIES_LENGTHS.includes(n) ? n : 1;
+}
+
+const ROUND_FLAGS = [
+    {
+        id: 'zero',
+        icon: '🛡️',
+        nameZh: '本轮零分',
+        nameEn: 'Zero Points'
+    },
+    {
+        id: 'moon',
+        icon: '🌙',
+        nameZh: '我要射月',
+        nameEn: 'Shoot Moon'
+    },
+    {
+        id: 'feedQs',
+        icon: '😈',
+        nameZh: '必喂♠Q',
+        nameEn: 'Feed ♠Q'
+    },
+    {
+        id: 'dodgeQs',
+        icon: '🙏',
+        nameZh: '绝不接猪',
+        nameEn: 'Dodge ♠Q'
+    }
+];
+
+function getRoundFlagById(id) {
+    return ROUND_FLAGS.find(f => f.id === id) || null;
+}
+
+function evaluateRoundFlag(flagId, context = {}) {
+    const {
+        player,
+        moonShooter = null,
+        roundQsTakenBy = null,
+        roundQsFedBy = null
+    } = context;
+    if (!player || !flagId) return false;
+    if (flagId === 'zero') {
+        return !moonShooter && (player.penaltyPoints || 0) === 0;
+    }
+    if (flagId === 'moon') {
+        return Boolean(moonShooter && moonShooter.id === player.id);
+    }
+    if (flagId === 'feedQs') {
+        return roundQsFedBy === player.id && roundQsTakenBy !== player.id;
+    }
+    if (flagId === 'dodgeQs') {
+        return roundQsTakenBy !== player.id;
+    }
+    return false;
+}
+
+function createSeriesState(seriesLength = 1) {
+    const length = normalizeSeriesLength(seriesLength);
+    return {
+        length,
+        currentGame: 1,
+        gamesCompleted: 0,
+        isComplete: false,
+        standings: {},
+        history: []
+    };
+}
+
+function recordSeriesGame(series, publicResults, matchStats) {
+    if (!series || series.length <= 1 || !Array.isArray(publicResults)) return series;
+    series.gamesCompleted += 1;
+    const statsByUser = (matchStats && matchStats.byUsername) || {};
+
+    publicResults.forEach(entry => {
+        if (!entry || !entry.username) return;
+        if (!series.standings[entry.username]) {
+            series.standings[entry.username] = {
+                username: entry.username,
+                name: entry.name || entry.username,
+                wins: 0,
+                totalScore: 0,
+                qsFed: 0,
+                qsTaken: 0,
+                moons: 0,
+                prophecyHits: 0,
+                backfires: 0,
+                ranks: []
+            };
+        }
+        const s = series.standings[entry.username];
+        s.name = entry.name || s.name;
+        if (entry.isWinner) s.wins += 1;
+        s.totalScore += Number(entry.score) || 0;
+        s.ranks.push(entry.rank);
+        const mStat = statsByUser[entry.username];
+        if (mStat) {
+            s.qsFed += mStat.qsFed || 0;
+            s.qsTaken += mStat.qsTaken || 0;
+            s.moons += mStat.moonsShot || 0;
+            s.prophecyHits += mStat.prophecyHits || 0;
+            s.backfires += mStat.backfires || 0;
+        }
+    });
+
+    const winners = publicResults.filter(r => r.isWinner).map(r => r.name);
+    series.history.push({
+        gameNumber: series.gamesCompleted,
+        winners
+    });
+
+    series.isComplete = series.gamesCompleted >= series.length;
+    series.currentGame = series.isComplete ? series.length : series.gamesCompleted + 1;
+    return series;
+}
+
+function buildSeriesSummary(series) {
+    if (!series || series.length <= 1) return null;
+    const standings = Object.values(series.standings).sort((a, b) => {
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        return a.totalScore - b.totalScore;
+    });
+
+    const pickTop = (field) => {
+        const sorted = [...standings].filter(s => (s[field] || 0) > 0).sort((a, b) => b[field] - a[field]);
+        return sorted.length > 0 ? { name: sorted[0].name, username: sorted[0].username, value: sorted[0][field] } : null;
+    };
+
+    return {
+        length: series.length,
+        currentGame: series.currentGame,
+        gamesCompleted: series.gamesCompleted,
+        isComplete: Boolean(series.isComplete),
+        standings,
+        champion: series.isComplete && standings.length > 0 ? standings[0] : null,
+        awards: series.isComplete ? {
+            topFeeder: pickTop('qsFed'),
+            topVictim: pickTop('qsTaken'),
+            topMoon: pickTop('moons'),
+            topProphet: pickTop('prophecyHits'),
+            topBackfire: pickTop('backfires')
+        } : null,
+        history: series.history
+    };
+}
+
 module.exports = {
     CHAOS_EVENTS,
     SECRET_BOUNTIES,
+    ROUND_FLAGS,
+    VALID_TARGET_SCORES,
+    VALID_SERIES_LENGTHS,
     drawChaosEvent,
     drawBountyChoices,
     getBountyById,
     evaluateBounty,
+    getRoundFlagById,
+    evaluateRoundFlag,
+    normalizeTargetScore,
+    normalizeSeriesLength,
+    createSeriesState,
+    recordSeriesGame,
+    buildSeriesSummary,
     getTeamId,
     getTeammateSeat,
     getTeamScores,

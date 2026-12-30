@@ -180,7 +180,7 @@ function rankPlayers(players, targetScore = 100) {
             score: player.score,
             rank: currentRank,
             isWinner: player.score === minScore,
-            isBust: player.score >= targetScore,
+            isBust: targetScore >= 30 && player.score >= targetScore,
             shotMoon: Boolean(player.shotMoonInMatch)
         };
     });

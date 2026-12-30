@@ -28,6 +28,7 @@ const passwordCancelBtn = document.getElementById('password-cancel-btn');
 const scoreboardModal = document.getElementById('scoreboard');
 const scoreListEl = document.getElementById('score-list');
 const eloStatusNoteEl = document.getElementById('elo-status-note');
+const seriesSummaryBoxEl = document.getElementById('series-summary-box');
 const matchHighlightsEl = document.getElementById('match-highlights');
 const matchReviewSummaryEl = document.getElementById('match-review-summary');
 const readyNextBtn = document.getElementById('ready-next-btn');
@@ -50,6 +51,7 @@ const editRulesModal = document.getElementById('edit-rules-modal');
 const editRulesForm = document.getElementById('edit-rules-form');
 const closeEditRulesBtn = document.getElementById('close-edit-rules-btn');
 const editRuleTargetScoreEl = document.getElementById('edit-rule-target-score');
+const editRuleSeriesLengthEl = document.getElementById('edit-rule-series-length');
 const editRuleAiDifficultyEl = document.getElementById('edit-rule-ai-difficulty');
 const editRuleJackDiamondsEl = document.getElementById('edit-rule-jack-diamonds');
 const editRuleExactResetEl = document.getElementById('edit-rule-exact-reset');
@@ -72,12 +74,15 @@ const statusMsg = document.getElementById('status-msg');
 const roomListEl = document.getElementById('room-list');
 const leaderboardListEl = document.getElementById('leaderboard-list');
 const leaderboardTabBtns = document.querySelectorAll('.lb-tab');
+const leaderboardPeriodBar = document.getElementById('leaderboard-period-bar');
+const leaderboardPeriodBtns = document.querySelectorAll('.lb-period-btn');
 const refreshLeaderboardBtn = document.getElementById('refresh-leaderboard-btn');
 const quickAiBtn = document.getElementById('quick-ai-btn');
 const createRoomForm = document.getElementById('create-room-form');
 const newRoomNameInput = document.getElementById('new-room-name');
 const newRoomPasswordInput = document.getElementById('new-room-password');
 const ruleTargetScoreEl = document.getElementById('rule-target-score');
+const ruleSeriesLengthEl = document.getElementById('rule-series-length');
 const ruleAiDifficultyEl = document.getElementById('rule-ai-difficulty');
 const ruleJackDiamondsEl = document.getElementById('rule-jack-diamonds');
 const rulePrivateRoomEl = document.getElementById('rule-private-room');
@@ -161,6 +166,11 @@ const doubleConfirmBtn = document.getElementById('double-confirm-btn');
 const doubleSkipBtn = document.getElementById('double-skip-btn');
 const bountyChoiceCardEl = document.getElementById('bounty-choice-card');
 const bountyChoiceBtnsEl = document.getElementById('bounty-choice-btns');
+const flagPickerBar = document.getElementById('flag-picker-bar');
+const flagOptBtns = document.querySelectorAll('.flag-opt-btn');
+const flagDismissBtn = document.getElementById('flag-dismiss-btn');
+const spectatorGuessCard = document.getElementById('spectator-guess-card');
+const spectatorGuessBtnsEl = document.getElementById('spectator-guess-btns');
 const feltInlayEl = document.querySelector('.table-felt-inlay');
 const throwPicker = document.getElementById('throw-picker');
 const throwPickerTitle = document.getElementById('throw-picker-title');
@@ -168,8 +178,15 @@ const throwItemBtns = document.querySelectorAll('.throw-item-btn');
 const appearanceBtn = document.getElementById('appearance-btn');
 const appearancePopover = document.getElementById('appearance-popover');
 const themeSwatchBtns = document.querySelectorAll('.theme-swatch');
-const soundPackBtns = document.querySelectorAll('.sound-pack-btn');
+const soundPackBtns = document.querySelectorAll('.sound-pack-btn[data-sound-pack]');
+const hapticsToggleBtn = document.getElementById('haptics-toggle-btn');
 const langToggleBtns = document.querySelectorAll('.lang-toggle-btn');
+
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+}
 
 // State
 let myUsername = null;
@@ -181,6 +198,7 @@ let latestRoomsList = [];
 let latestLeaderboard = [];
 let latestRivalries = null;
 let activeLeaderboardTab = 'elo';
+let activeLeaderboardPeriod = 'all';
 let latestGameState = null;
 let latestMatchSummary = null;
 let latestShareCardDataUrl = null;
@@ -188,6 +206,9 @@ let latestRoundReview = null;
 let hasClickedReadyNext = false;
 let pendingDoubleCard = null;
 let activeBounty = null;
+let dismissedFlagRound = -1;
+let mySpectatorGuessSeat = null;
+let lastObservedRound = -1;
 let myPlayerIndex = -1;
 let spectatorPerspective = 0;
 let selectedCards = [];
@@ -232,6 +253,7 @@ langToggleBtns.forEach(btn => {
         authBtn.textContent = isLoginMode ? t('tabLogin') : t('tabRegister');
         renderRoomList(latestRoomsList);
         renderActiveLeaderboardTab();
+        syncHapticsUI();
         if (currentRoomState) renderRoomUI(currentRoomState);
         if (latestGameState) updateGameUI(latestGameState);
     });
@@ -542,6 +564,9 @@ function resetLocalGameUI() {
     }
     if (doublePromptCardEl) doublePromptCardEl.classList.add('hidden');
     if (bountyChoiceCardEl) bountyChoiceCardEl.classList.add('hidden');
+    if (flagPickerBar) flagPickerBar.classList.add('hidden');
+    if (spectatorGuessCard) spectatorGuessCard.classList.add('hidden');
+    if (seriesSummaryBoxEl) seriesSummaryBoxEl.classList.add('hidden');
     if (rivalryBannerTimer) {
         clearTimeout(rivalryBannerTimer);
         rivalryBannerTimer = null;
@@ -554,6 +579,9 @@ function resetLocalGameUI() {
     hasClickedReadyNext = false;
     pendingDoubleCard = null;
     activeBounty = null;
+    dismissedFlagRound = -1;
+    mySpectatorGuessSeat = null;
+    lastObservedRound = -1;
     pendingThrowSeat = null;
     document.getElementById('my-score').textContent = 'Score: 0';
 
@@ -691,11 +719,12 @@ logoutBtn.addEventListener('click', () => {
     location.reload();
 });
 
-// --- Leaderboard (3 Tabs: ELO / Rivalry / Moons) ---
+// --- Leaderboard (3 Tabs: ELO / Rivalry / Moons + All/Month/Week Period) ---
 async function loadLeaderboard() {
     try {
+        const periodParam = encodeURIComponent(activeLeaderboardPeriod || 'all');
         const [lbRes, rivRes] = await Promise.all([
-            fetch('/api/leaderboard?sort=elo'),
+            fetch(`/api/leaderboard?sort=elo&period=${periodParam}`),
             fetch('/api/rivalries')
         ]);
         if (lbRes.ok) {
@@ -714,6 +743,12 @@ async function loadLeaderboard() {
 function renderActiveLeaderboardTab() {
     leaderboardTabBtns.forEach(btn => {
         btn.classList.toggle('active', btn.dataset.lbTab === activeLeaderboardTab);
+    });
+    if (leaderboardPeriodBar) {
+        leaderboardPeriodBar.classList.toggle('hidden', activeLeaderboardTab !== 'elo');
+    }
+    leaderboardPeriodBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.lbPeriod === activeLeaderboardPeriod);
     });
     if (activeLeaderboardTab === 'rivalry') {
         renderRivalryBoard(latestRivalries);
@@ -756,8 +791,14 @@ function renderLeaderboard(entries) {
 
         const right = document.createElement('span');
         right.className = 'lb-meta';
-        const eloVal = entry.elo ?? 1200;
-        right.textContent = `${eloVal} · ${entry.wins}W/${entry.games_played}G (${entry.winRate}%)`;
+        if (activeLeaderboardPeriod !== 'all') {
+            const delta = Number(entry.elo_delta) || 0;
+            const deltaPart = delta !== 0 ? ` · ${delta > 0 ? `+${delta}` : delta} ELO` : '';
+            right.textContent = `${entry.wins}W/${entry.games_played}G (${entry.winRate}%)${deltaPart}`;
+        } else {
+            const eloVal = entry.elo ?? 1200;
+            right.textContent = `${eloVal} · ${entry.wins}W/${entry.games_played}G (${entry.winRate}%)`;
+        }
 
         li.appendChild(left);
         li.appendChild(right);
@@ -877,6 +918,16 @@ leaderboardTabBtns.forEach(btn => {
     btn.addEventListener('click', () => {
         activeLeaderboardTab = btn.dataset.lbTab || 'elo';
         renderActiveLeaderboardTab();
+    });
+});
+
+leaderboardPeriodBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+        const nextPeriod = btn.dataset.lbPeriod || 'all';
+        if (nextPeriod === activeLeaderboardPeriod) return;
+        activeLeaderboardPeriod = nextPeriod;
+        renderActiveLeaderboardTab();
+        loadLeaderboard();
     });
 });
 
@@ -1230,6 +1281,63 @@ function renderRoundReviewBox(container, review) {
     }
 }
 
+function renderSeriesSummaryBox(series, isZh) {
+    if (!seriesSummaryBoxEl) return;
+    seriesSummaryBoxEl.innerHTML = '';
+    if (!series || series.length <= 1) {
+        seriesSummaryBoxEl.classList.add('hidden');
+        return;
+    }
+
+    const title = document.createElement('div');
+    title.className = 'series-summary-title';
+    if (series.isComplete && series.champion) {
+        title.textContent = t('seriesChampionBanner', { name: series.champion.name });
+    } else {
+        title.textContent = t('seriesStandingsTitle', { done: series.gamesCompleted, len: series.length });
+    }
+    seriesSummaryBoxEl.appendChild(title);
+
+    const grid = document.createElement('div');
+    grid.className = 'series-standings-grid';
+    (series.standings || []).forEach((s, idx) => {
+        const chip = document.createElement('div');
+        chip.className = `series-standing-chip ${series.isComplete && idx === 0 ? 'champion' : ''}`;
+        const left = document.createElement('span');
+        left.textContent = `${idx === 0 && series.isComplete ? '👑 ' : `#${idx + 1} `}${s.name}`;
+        const right = document.createElement('span');
+        right.textContent = `${s.wins}${isZh ? '胜' : 'W'} · ${s.totalScore}${isZh ? '分' : 'pt'}`;
+        chip.appendChild(left);
+        chip.appendChild(right);
+        grid.appendChild(chip);
+    });
+    seriesSummaryBoxEl.appendChild(grid);
+
+    if (series.isComplete && series.awards) {
+        const a = series.awards;
+        const pills = [];
+        if (a.topFeeder) pills.push(isZh ? `😈 喂猪王: ${a.topFeeder.name} (×${a.topFeeder.value})` : `😈 Sniper: ${a.topFeeder.name}`);
+        if (a.topVictim) pills.push(isZh ? `💸 慈善家: ${a.topVictim.name} (×${a.topVictim.value})` : `💸 Magnet: ${a.topVictim.name}`);
+        if (a.topMoon) pills.push(isZh ? `🌙 射月传奇: ${a.topMoon.name}` : `🌙 Moon: ${a.topMoon.name}`);
+        if (a.topProphet) pills.push(isZh ? `🔮 预言大师: ${a.topProphet.name}` : `🔮 Oracle: ${a.topProphet.name}`);
+        if (a.topBackfire) pills.push(isZh ? `🤡 打脸王: ${a.topBackfire.name}` : `🤡 Jinxed: ${a.topBackfire.name}`);
+
+        if (pills.length > 0) {
+            const row = document.createElement('div');
+            row.className = 'series-awards-row';
+            pills.forEach(text => {
+                const span = document.createElement('span');
+                span.className = 'series-award-pill';
+                span.textContent = text;
+                row.appendChild(span);
+            });
+            seriesSummaryBoxEl.appendChild(row);
+        }
+    }
+
+    seriesSummaryBoxEl.classList.remove('hidden');
+}
+
 function renderScoreboardModal(results, summary) {
     const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
     scoreListEl.innerHTML = '';
@@ -1243,6 +1351,8 @@ function renderScoreboardModal(results, summary) {
             eloStatusNoteEl.classList.add('hidden');
         }
     }
+
+    renderSeriesSummaryBox(summary?.series || null, isZh);
 
     (results || []).forEach(entry => {
         const li = document.createElement('li');
@@ -1493,6 +1603,70 @@ socket.on('scoreReset', ({ playerId, name, newScore }) => {
     showToast(t('scoreResetToast', { name, score: newScore }), 'success');
 });
 
+// --- Pre-Round Trash-Talk Flags & Spectator ♠Q Betting ---
+if (flagOptBtns && flagOptBtns.length) {
+    flagOptBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const flagId = btn.dataset.flagId;
+            if (!flagId) return;
+            if (window.HeartsSound) window.HeartsSound.playSelect();
+            socket.emit('declareFlag', flagId);
+            if (flagPickerBar) flagPickerBar.classList.add('hidden');
+        });
+    });
+}
+
+if (flagDismissBtn && flagPickerBar) {
+    flagDismissBtn.addEventListener('click', () => {
+        dismissedFlagRound = latestGameState ? latestGameState.roundNumber : dismissedFlagRound;
+        flagPickerBar.classList.add('hidden');
+    });
+}
+
+socket.on('flagDeclared', (entry) => {
+    if (!entry) return;
+    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
+    if (window.HeartsSound) window.HeartsSound.vibrate('flag');
+    showToast(t('flagDeclaredToast', {
+        name: entry.name,
+        icon: entry.icon || '🚩',
+        flag: isZh ? entry.nameZh : entry.nameEn
+    }), 'info');
+});
+
+socket.on('flagResults', ({ results }) => {
+    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
+    (results || []).forEach(r => {
+        const flagName = isZh ? r.nameZh : r.nameEn;
+        if (window.HeartsSound) window.HeartsSound.playFlag(Boolean(r.succeeded));
+        if (r.succeeded) {
+            triggerSeatReaction(r.seatId, 'bonus-react');
+            showToast(t('flagProphecyToast', { name: r.name, flag: flagName }), 'success');
+        } else {
+            triggerSeatReaction(r.seatId, 'hit-react');
+            showToast(t('flagBackfireToast', { name: r.name, flag: flagName }), 'warning');
+        }
+    });
+});
+
+socket.on('spectatorGuessAck', (entry) => {
+    if (!entry) return;
+    mySpectatorGuessSeat = entry.targetSeat;
+    if (window.HeartsSound) window.HeartsSound.playSelect();
+    showToast(t('spectatorGuessPicked', { name: entry.targetName }), 'info');
+    if (latestGameState) renderSpectatorGuessWidget(latestGameState);
+});
+
+socket.on('spectatorGuessResolved', ({ victimName, winners }) => {
+    if (spectatorGuessCard) spectatorGuessCard.classList.add('hidden');
+    if (Array.isArray(winners) && winners.length > 0) {
+        if (window.HeartsSound) window.HeartsSound.playFlag(true);
+        showToast(t('spectatorGuessHitToast', { names: winners.join(', '), victim: victimName }), 'success');
+    } else if (myPlayerIndex === -1) {
+        showToast(t('spectatorGuessMissToast', { victim: victimName }), 'info');
+    }
+});
+
 socket.on('reset', (msg) => {
     showToast(msg, 'warning');
     const keepRoom = currentRoomState;
@@ -1519,8 +1693,13 @@ socket.on('updateStats', (stats) => {
 
 // --- Lobby Controls ---
 function readSelectedRoomOptions() {
+    const rawTarget = Number(ruleTargetScoreEl?.value);
+    const targetScore = [1, 30, 50, 100].includes(rawTarget) ? rawTarget : 100;
+    const rawSeries = Number(ruleSeriesLengthEl?.value);
+    const seriesLength = [1, 3, 5].includes(rawSeries) ? rawSeries : 1;
     return {
-        targetScore: Number(ruleTargetScoreEl?.value) === 50 ? 50 : 100,
+        targetScore,
+        seriesLength,
         aiDifficulty: ruleAiDifficultyEl?.value === 'casual' ? 'casual' : 'expert',
         jackOfDiamonds: Boolean(ruleJackDiamondsEl?.checked),
         isPrivate: Boolean(rulePrivateRoomEl?.checked),
@@ -1545,6 +1724,7 @@ quickAiBtn.addEventListener('click', () => {
     socket.emit('createRoom', {
         name: `${activeName} vs AI`,
         targetScore: opts.targetScore,
+        seriesLength: opts.seriesLength,
         aiDifficulty: opts.aiDifficulty,
         jackOfDiamonds: opts.jackOfDiamonds,
         exactReset: opts.exactReset,
@@ -1588,7 +1768,10 @@ function renderRoomList(rooms) {
         const info = document.createElement('span');
         const parts = [`${room.playerCount}/4`];
         if (room.botCount > 0) parts.push(`${room.botCount} AI`);
-        if (room.rules?.targetScore === 50) parts.push('50pts');
+        if (room.rules?.targetScore === 1) parts.push('⚡1R');
+        else if (room.rules?.targetScore === 30) parts.push('30pts');
+        else if (room.rules?.targetScore === 50) parts.push('50pts');
+        if (room.rules?.seriesLength > 1) parts.push(`🏆BO${room.rules.seriesLength}`);
         if (room.rules?.jackOfDiamonds) parts.push('♦J -10');
         if (room.rules?.exactReset) parts.push('💯');
         if (room.rules?.allowDouble) parts.push('🔥×2');
@@ -1630,6 +1813,7 @@ if (editRulesBtn && editRulesModal) {
         if (!currentRoomState || !currentRoomState.rules) return;
         const r = currentRoomState.rules;
         if (editRuleTargetScoreEl) editRuleTargetScoreEl.value = String(r.targetScore || 100);
+        if (editRuleSeriesLengthEl) editRuleSeriesLengthEl.value = String(r.seriesLength || 1);
         if (editRuleAiDifficultyEl) editRuleAiDifficultyEl.value = r.aiDifficulty || 'expert';
         if (editRuleJackDiamondsEl) editRuleJackDiamondsEl.checked = Boolean(r.jackOfDiamonds);
         if (editRuleExactResetEl) editRuleExactResetEl.checked = Boolean(r.exactReset);
@@ -1645,8 +1829,11 @@ if (editRulesForm && editRulesModal) {
     editRulesForm.addEventListener('submit', (e) => {
         e.preventDefault();
         if (!currentRoomId) return;
+        const rawTarget = Number(editRuleTargetScoreEl?.value);
+        const rawSeries = Number(editRuleSeriesLengthEl?.value);
         const rules = {
-            targetScore: Number(editRuleTargetScoreEl?.value) || 100,
+            targetScore: [1, 30, 50, 100].includes(rawTarget) ? rawTarget : 100,
+            seriesLength: [1, 3, 5].includes(rawSeries) ? rawSeries : 1,
             aiDifficulty: editRuleAiDifficultyEl?.value === 'casual' ? 'casual' : 'expert',
             jackOfDiamonds: Boolean(editRuleJackDiamondsEl?.checked),
             exactReset: Boolean(editRuleExactResetEl?.checked),
@@ -1855,8 +2042,16 @@ function syncSoundPackUI() {
     });
 }
 
+function syncHapticsUI() {
+    if (!hapticsToggleBtn) return;
+    const enabled = window.HeartsSound ? window.HeartsSound.isHapticsEnabled() : true;
+    hapticsToggleBtn.classList.toggle('active', enabled);
+    hapticsToggleBtn.textContent = enabled ? t('hapticsOn') : t('hapticsOff');
+}
+
 applyTableTheme(localStorage.getItem('hearts_theme') || 'emerald');
 syncSoundPackUI();
+syncHapticsUI();
 
 if (appearanceBtn && appearancePopover) {
     appearanceBtn.addEventListener('click', (event) => {
@@ -1880,6 +2075,15 @@ if (appearanceBtn && appearancePopover) {
             }
         });
     });
+
+    if (hapticsToggleBtn) {
+        hapticsToggleBtn.addEventListener('click', () => {
+            if (window.HeartsSound) {
+                window.HeartsSound.toggleHaptics();
+                syncHapticsUI();
+            }
+        });
+    }
 }
 
 // --- Emotes, Top Danmaku & Throw-Item Props ---
@@ -2455,10 +2659,16 @@ startGameBtn.addEventListener('click', () => {
 function renderRuleBadges(room) {
     waitingRoomRulesEl.innerHTML = '';
     if (!room || !room.rules) return;
+    const targetTag = room.rules.targetScore === 1
+        ? t('targetBlitz1')
+        : `${t('targetScoreLabel')}: ${room.rules.targetScore}`;
     const tags = [
-        `${t('targetScoreLabel')}: ${room.rules.targetScore}`,
+        targetTag,
         `${t('aiLevelLabel')}: ${room.rules.aiDifficulty === 'casual' ? t('aiCasual') : t('aiExpert')}`
     ];
+    if (room.rules.seriesLength > 1) {
+        tags.push(room.rules.seriesLength === 5 ? t('seriesBo5') : t('seriesBo3'));
+    }
     if (room.rules.jackOfDiamonds) tags.push('♦J -10');
     if (room.rules.exactReset) tags.push(t('exactResetLabel'));
     if (room.rules.allowDouble) tags.push(t('allowDoubleLabel'));
@@ -2501,6 +2711,8 @@ function renderRoomUI(room) {
         pauseBtn.classList.add('hidden');
         pauseBtn.classList.remove('active');
         pauseOverlay.classList.add('hidden');
+        if (flagPickerBar) flagPickerBar.classList.add('hidden');
+        if (spectatorGuessCard) spectatorGuessCard.classList.add('hidden');
         stopTurnTimerLoop();
 
         if (isHost) {
@@ -2522,10 +2734,15 @@ function renderRoomUI(room) {
 
 function renderSeats(players, gameState, roomInfo) {
     const activeUsername = getUsernameFromToken();
+    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
     const isPlayingNow = Boolean(gameState && gameState.gamePhase && gameState.gamePhase !== 'waiting');
     const isWaitingRoom = Boolean(!isPlayingNow && roomInfo && roomInfo.status === 'waiting');
     const isTeamMode = Boolean((gameState?.rules || roomInfo?.rules)?.teamMode);
     const canHostKick = Boolean(isWaitingRoom && roomInfo.hostId === activeUsername);
+    const flagMap = new Map();
+    if (gameState && Array.isArray(gameState.roundFlags)) {
+        gameState.roundFlags.forEach(f => flagMap.set(f.seatId, f));
+    }
 
     players.forEach((p, index) => {
         const posId = getPositionId(index);
@@ -2543,6 +2760,9 @@ function renderSeats(players, gameState, roomInfo) {
         const kickBtn = el.querySelector('.kick-seat-btn');
         const backContainer = el.querySelector('.card-back-container');
         const avatarContainer = el.querySelector('.avatar-container');
+
+        const existingFlagPill = el.querySelector('.seat-flag-pill');
+        if (existingFlagPill) existingFlagPill.remove();
 
         if (!p) {
             img.src = DEFAULT_AVATAR;
@@ -2620,6 +2840,15 @@ function renderSeats(players, gameState, roomInfo) {
         }
         nameEl.textContent = label;
 
+        const seatFlag = flagMap.get(index);
+        if (seatFlag && isPlayingNow) {
+            const flagEl = document.createElement('div');
+            flagEl.className = 'seat-flag-pill';
+            flagEl.textContent = `${seatFlag.icon || '🚩'} ${isZh ? seatFlag.nameZh : seatFlag.nameEn}`;
+            const hostParent = avatarContainer || el.querySelector('.me-meta');
+            if (hostParent) hostParent.appendChild(flagEl);
+        }
+
         if (kickBtn) {
             if (canHostKick && p.username !== activeUsername) {
                 kickBtn.textContent = `✕ ${t('kickConfirm')}`;
@@ -2680,6 +2909,15 @@ function renderVariantStatusBar(state) {
     const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
     const pills = [];
 
+    if (state.series && state.series.length > 1) {
+        pills.push({
+            cls: 'bounty',
+            text: t('seriesProgressBadge', { cur: state.series.currentGame, len: state.series.length })
+        });
+    }
+    if (state.rules?.targetScore === 1) {
+        pills.push({ cls: 'chaos', text: t('targetBlitz1') });
+    }
     if (state.chaosEvent) {
         pills.push({
             cls: 'chaos',
@@ -2715,6 +2953,65 @@ function renderVariantStatusBar(state) {
         variantStatusBarEl.appendChild(span);
     });
     variantStatusBarEl.classList.remove('hidden');
+}
+
+function renderFlagPickerBar(state) {
+    if (!flagPickerBar) return;
+    if (
+        !state ||
+        myPlayerIndex === -1 ||
+        state.paused ||
+        (state.gamePhase !== 'playing' && state.gamePhase !== 'doubling') ||
+        (state.tricksPlayed || 0) >= 2 ||
+        dismissedFlagRound === state.roundNumber
+    ) {
+        flagPickerBar.classList.add('hidden');
+        return;
+    }
+    const alreadyDeclared = Array.isArray(state.roundFlags) && state.roundFlags.some(f => f.seatId === myPlayerIndex);
+    flagPickerBar.classList.toggle('hidden', alreadyDeclared);
+}
+
+function renderSpectatorGuessWidget(state) {
+    if (!spectatorGuessCard || !spectatorGuessBtnsEl) return;
+    const summary = state?.spectatorGuessSummary;
+    const canGuess = Boolean(
+        state &&
+        myPlayerIndex === -1 &&
+        !state.paused &&
+        (state.gamePhase === 'passing' || state.gamePhase === 'doubling' || state.gamePhase === 'playing') &&
+        summary &&
+        !summary.closed
+    );
+
+    if (!canGuess) {
+        spectatorGuessCard.classList.add('hidden');
+        return;
+    }
+
+    spectatorGuessBtnsEl.innerHTML = '';
+    (state.players || []).forEach((p, idx) => {
+        if (!p) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `spectator-guess-btn ${mySpectatorGuessSeat === idx ? 'picked' : ''}`;
+
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = mySpectatorGuessSeat === idx ? `✓ ${p.name}` : p.name;
+        const votesSpan = document.createElement('span');
+        votesSpan.className = 'spectator-guess-votes';
+        const votes = summary.counts?.[idx] || 0;
+        votesSpan.textContent = `${votes}`;
+
+        btn.appendChild(nameSpan);
+        btn.appendChild(votesSpan);
+        btn.addEventListener('click', () => {
+            if (!currentRoomId) return;
+            socket.emit('spectatorGuessQs', { roomId: currentRoomId, targetSeat: idx });
+        });
+        spectatorGuessBtnsEl.appendChild(btn);
+    });
+    spectatorGuessCard.classList.remove('hidden');
 }
 
 function updateTurnBanner(state) {
@@ -2774,6 +3071,12 @@ function updateGameUI(state) {
     currentPhase = state.gamePhase;
     passDirection = state.passDirection;
 
+    if (state.roundNumber !== lastObservedRound) {
+        lastObservedRound = state.roundNumber;
+        mySpectatorGuessSeat = null;
+        if (dismissedFlagRound !== state.roundNumber) dismissedFlagRound = -1;
+    }
+
     botControlsBar.classList.add('hidden');
     if (editRulesModal) editRulesModal.classList.add('hidden');
     lastTrickBtn.disabled = !state.lastTrick;
@@ -2783,6 +3086,8 @@ function updateGameUI(state) {
         pendingDoubleCard = null;
     }
     renderVariantStatusBar(state);
+    renderFlagPickerBar(state);
+    renderSpectatorGuessWidget(state);
 
     const canShowPauseBtn = myPlayerIndex !== -1 && state.gamePhase !== 'waiting' && state.gamePhase !== 'finished';
     pauseBtn.classList.toggle('hidden', !canShowPauseBtn);

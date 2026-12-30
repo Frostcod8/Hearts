@@ -1141,6 +1141,172 @@ async function testPolishCacheBustWardrobeRulesAndSync() {
     guestSock.disconnect();
 }
 
+async function testPartyFlagsSeriesSpectatorPwaAndRadar() {
+    log('\n=== 测试10: 赛前立Flag、BO3杯赛总冠军、PWA、观战猜♠Q、周/月榜与牌风雷达、1轮闪电战 ===', 'blue');
+
+    // 1. PWA Manifest, Service Worker, Icons & HTML meta
+    const [manifestRes, swRes, icon192Res, indexRes] = await Promise.all([
+        fetch(`${serverUrl}/manifest.json`),
+        fetch(`${serverUrl}/sw.js`),
+        fetch(`${serverUrl}/icons/icon-192.png`),
+        fetch(`${serverUrl}/`)
+    ]);
+    const manifestJson = await manifestRes.json();
+    const indexHtml = await indexRes.text();
+    check(
+        manifestRes.status === 200 &&
+        manifestJson.display === 'standalone' &&
+        Array.isArray(manifestJson.icons) &&
+        manifestJson.icons.length >= 2,
+        'PWA manifest.json 返回 standalone 配置与多尺寸图标'
+    );
+    check(
+        swRes.status === 200 &&
+        (swRes.headers.get('cache-control') || '').includes('no-cache') &&
+        icon192Res.status === 200 &&
+        indexHtml.includes('rel="manifest"'),
+        'PWA sw.js (no-cache)、icon-192.png 与首页 manifest 标签均就绪'
+    );
+
+    // 2. Period Leaderboard (week / month) & 5-Axis Playstyle Radar in Profile
+    const [weekRes, monthRes, radarProfRes] = await Promise.all([
+        fetch(`${serverUrl}/api/leaderboard?sort=elo&period=week`),
+        fetch(`${serverUrl}/api/leaderboard?sort=elo&period=month`),
+        fetch(`${serverUrl}/api/profile/p1_match`)
+    ]);
+    const weekData = await weekRes.json();
+    const monthData = await monthRes.json();
+    const radarProfData = await radarProfRes.json();
+    check(
+        weekRes.status === 200 &&
+        weekData.period === 'week' &&
+        Array.isArray(weekData.leaderboard) &&
+        weekData.leaderboard.length > 0 &&
+        monthRes.status === 200 &&
+        monthData.period === 'month',
+        '排行榜支持按本周 (week) / 本月 (month) 实时聚合战绩'
+    );
+    check(
+        radarProfRes.status === 200 &&
+        Boolean(radarProfData.user?.playstyle?.axes) &&
+        typeof radarProfData.user.playstyle.axes.safety === 'number' &&
+        typeof radarProfData.user.playstyle.axes.snipe === 'number' &&
+        Boolean(radarProfData.user?.playstyle?.persona?.zh),
+        '个人资料接口返回五维牌风雷达图数值与专属人设标签'
+    );
+
+    // 3. 1-Round Blitz + BO3 Series + Pre-Round Flag + Spectator ♠Q Betting end-to-end
+    const { token: hostTok } = await registerAndLogin('cup_host', 'password123');
+    const { token: specTok } = await registerAndLogin('cup_spectator', 'password123');
+    const hostSock = await createTestClient(hostTok);
+    const specSock = await createTestClient(specTok);
+
+    const createdP = waitForEvent(hostSock, 'roomCreated');
+    hostSock.emit('createRoom', {
+        name: 'Nightly BO3 Blitz Cup',
+        targetScore: 1,
+        seriesLength: 3
+    });
+    const roomId = await createdP;
+
+    const jHostP = waitForEvent(hostSock, 'roomState');
+    hostSock.emit('joinRoom', roomId);
+    const joinedState = await jHostP;
+    check(
+        joinedState.rules.targetScore === 1 && joinedState.rules.seriesLength === 3,
+        '房间正确创建为 ⚡ 1轮闪电战 + BO3 锦标赛模式'
+    );
+
+    let latestState = null;
+    let sawFlagDeclared = null;
+    let sawFlagResults = null;
+    let sawSpecGuessAck = null;
+    let sawSpecGuessResolved = null;
+    const summaries = [];
+
+    hostSock.on('gameState', gs => { latestState = gs; });
+    hostSock.on('flagDeclared', e => { sawFlagDeclared = e; });
+    hostSock.on('flagResults', r => { sawFlagResults = r; });
+    specSock.on('spectatorGuessAck', a => { sawSpecGuessAck = a; });
+    specSock.on('spectatorGuessResolved', r => { sawSpecGuessResolved = r; });
+    hostSock.on('matchSummary', s => { summaries.push(s); });
+
+    // Fill 3 AI bots -> game 1/3 auto-starts!
+    hostSock.emit('fillBots', roomId);
+    const playWaitStart = Date.now() + 5000;
+    while ((!latestState || latestState.gamePhase === 'waiting') && Date.now() < playWaitStart) {
+        await wait(25);
+    }
+
+    // Spectator joins active game and places ♠Q bet!
+    const specJoinP = waitForEvent(specSock, 'gameState');
+    specSock.emit('joinRoom', roomId);
+    await specJoinP;
+
+    specSock.emit('spectatorGuessQs', { roomId, targetSeat: 0 });
+    const ackDeadline = Date.now() + 2000;
+    while (!sawSpecGuessAck && Date.now() < ackDeadline) await wait(20);
+    check(Boolean(sawSpecGuessAck && sawSpecGuessAck.targetSeat === 0), '观战玩家成功下注竞猜本轮谁吃 ♠Q');
+
+    // Wait for passing -> playing phase, then host declares Flag + enables auto-play to zip through Game 1/3!
+    const playPhaseDeadline = Date.now() + 5000;
+    while (latestState?.gamePhase !== 'playing' && Date.now() < playPhaseDeadline) {
+        if (latestState?.gamePhase === 'passing') {
+            hostSock.emit('toggleAutoPlay', true);
+        }
+        await wait(25);
+    }
+    hostSock.emit('declareFlag', 'dodgeQs');
+    hostSock.emit('toggleAutoPlay', true);
+
+    const g1Deadline = Date.now() + 10000;
+    while (summaries.length < 1 && Date.now() < g1Deadline) {
+        await wait(30);
+    }
+
+    check(Boolean(sawFlagDeclared && sawFlagDeclared.flagId === 'dodgeQs'), '赛前立 Flag (declareFlag) 成功广播');
+    check(Boolean(sawFlagResults && sawFlagResults.results.length === 1), '回合结束自动判定神预言/光速打脸 (flagResults)');
+    check(Boolean(sawSpecGuessResolved && typeof sawSpecGuessResolved.victimSeat === 'number'), '♠Q 落袋时实时结算观战竞猜 (spectatorGuessResolved)');
+    check(
+        summaries.length >= 1 &&
+        summaries[0].series &&
+        summaries[0].series.gamesCompleted === 1 &&
+        summaries[0].series.length === 3 &&
+        summaries[0].series.isComplete === false,
+        '⚡ 1轮闪电战打完 1 轮即结算，BO3 杯赛进度推进至 1/3'
+    );
+
+    // Finish Games 2/3 and 3/3 via readyNextGame + auto-play to verify Nightly Cup Champion!
+    for (let g = 2; g <= 3; g++) {
+        hostSock.emit('readyNextGame');
+        const nextDeadline = Date.now() + 10000;
+        let autoSent = false;
+        while (summaries.length < g && Date.now() < nextDeadline) {
+            if (!autoSent && latestState && (latestState.gamePhase === 'passing' || latestState.gamePhase === 'playing')) {
+                hostSock.emit('toggleAutoPlay', true);
+                autoSent = true;
+            }
+            await wait(30);
+        }
+    }
+
+    const finale = summaries[2];
+    check(
+        Boolean(finale?.series) &&
+        finale.series.gamesCompleted === 3 &&
+        finale.series.isComplete === true &&
+        Boolean(finale.series.champion?.username) &&
+        Boolean(finale.series.awards),
+        'BO3 锦标赛打满 3 局自动诞生今晚聚会总冠军与系列赛荣誉奖项'
+    );
+
+    hostSock.emit('leaveRoom', roomId);
+    specSock.emit('leaveRoom', roomId);
+    await wait(80);
+    hostSock.disconnect();
+    specSock.disconnect();
+}
+
 async function runAllTests() {
     log('========================================', 'cyan');
     log('   红心大战自动化集成测试', 'cyan');
@@ -1175,6 +1341,7 @@ async function runAllTests() {
         await testPhase2EloRivalryReviewAndReadyNext();
         await testPhase3VariantsAndTeamMode();
         await testPolishCacheBustWardrobeRulesAndSync();
+        await testPartyFlagsSeriesSpectatorPwaAndRadar();
     } catch (error) {
         failedTests++;
         log(`\n测试执行出错: ${error.stack || error.message}`, 'red');

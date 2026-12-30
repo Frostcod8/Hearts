@@ -10,7 +10,8 @@ const {
 } = require('../utils/validation');
 const {
     getEloTier,
-    computeCosmetics
+    computeCosmetics,
+    computePlaystyleProfile
 } = require('../game/rivalry');
 
 function createRateLimiter({ windowMs, max }) {
@@ -176,6 +177,83 @@ function createAuthRouter({ db, config, onAvatarUpdated, onCosmeticsUpdated }) {
             const sort = req.query.sort === 'wins'
                 ? 'wins'
                 : (req.query.sort === 'moons' ? 'moons' : 'elo');
+            const period = req.query.period === 'week'
+                ? 'week'
+                : (req.query.period === 'month' ? 'month' : 'all');
+
+            const rivalryAggRows = await db.all(
+                `SELECT from_user, SUM(qs_fed) AS qs_fed_total, SUM(moon_blocked) AS moon_blocked_total
+                 FROM rivalry_stats
+                 GROUP BY from_user`
+            ).catch(() => []);
+            const rivalryMap = new Map();
+            rivalryAggRows.forEach(r => rivalryMap.set(r.from_user, r));
+
+            if (period === 'week' || period === 'month') {
+                const windowExpr = period === 'week' ? '-7 days' : '-30 days';
+                const periodOrder = sort === 'moons'
+                    ? 'shoot_moons DESC, wins DESC, elo_delta DESC'
+                    : (sort === 'wins'
+                        ? 'wins DESC, elo_delta DESC, games_played ASC'
+                        : 'wins DESC, elo_delta DESC, COALESCE(u.elo, 1200) DESC');
+
+                const rows = await db.all(
+                    `SELECT m.username AS username,
+                            COUNT(*) AS games_played,
+                            SUM(CASE WHEN m.rank = 1 THEN 1 ELSE 0 END) AS wins,
+                            SUM(CASE WHEN m.shot_moon > 0 THEN 1 ELSE 0 END) AS shoot_moons,
+                            COALESCE(SUM(m.elo_change), 0) AS elo_delta,
+                            ROUND(AVG(m.score), 1) AS avg_score,
+                            u.avatar AS avatar,
+                            COALESCE(u.elo, 1200) AS elo,
+                            COALESCE(u.wins, 0) AS total_wins,
+                            COALESCE(u.shoot_moons, 0) AS total_moons,
+                            COALESCE(u.busts, 0) AS busts,
+                            COALESCE(u.equipped_card_back, '') AS equipped_card_back,
+                            COALESCE(u.equipped_avatar_frame, '') AS equipped_avatar_frame
+                     FROM match_history m
+                     LEFT JOIN users u ON u.username = m.username
+                     WHERE m.match_date >= datetime('now', ?)
+                     GROUP BY m.username
+                     ORDER BY ${periodOrder}
+                     LIMIT 15`,
+                    [windowExpr]
+                );
+
+                const leaderboard = rows.map((row, index) => {
+                    const riv = rivalryMap.get(row.username) || {};
+                    const elo = Number.isFinite(Number(row.elo)) ? Number(row.elo) : 1200;
+                    const cosmetics = computeCosmetics({
+                        wins: row.total_wins,
+                        shoot_moons: row.total_moons,
+                        elo,
+                        qs_fed_total: riv.qs_fed_total || 0,
+                        moon_blocked_total: riv.moon_blocked_total || 0,
+                        equipped_card_back: row.equipped_card_back,
+                        equipped_avatar_frame: row.equipped_avatar_frame
+                    });
+                    return {
+                        rank: index + 1,
+                        username: row.username,
+                        wins: row.wins,
+                        games_played: row.games_played,
+                        shoot_moons: row.shoot_moons,
+                        busts: row.busts,
+                        elo,
+                        elo_delta: Number(row.elo_delta) || 0,
+                        avg_score: Number(row.avg_score) || 0,
+                        tier: getEloTier(elo),
+                        cosmetics,
+                        winRate: row.games_played > 0
+                            ? Math.round((row.wins / row.games_played) * 100)
+                            : 0,
+                        avatar: row.avatar || null
+                    };
+                });
+
+                return res.json({ leaderboard, sort, period });
+            }
+
             const orderClause = sort === 'wins'
                 ? 'wins DESC, COALESCE(elo, 1200) DESC, games_played ASC'
                 : (sort === 'moons'
@@ -191,14 +269,6 @@ function createAuthRouter({ db, config, onAvatarUpdated, onCosmeticsUpdated }) {
                  ORDER BY ${orderClause}
                  LIMIT 15`
             );
-
-            const rivalryAggRows = await db.all(
-                `SELECT from_user, SUM(qs_fed) AS qs_fed_total, SUM(moon_blocked) AS moon_blocked_total
-                 FROM rivalry_stats
-                 GROUP BY from_user`
-            ).catch(() => []);
-            const rivalryMap = new Map();
-            rivalryAggRows.forEach(r => rivalryMap.set(r.from_user, r));
 
             const leaderboard = rows.map((row, index) => {
                 const riv = rivalryMap.get(row.username) || {};
@@ -229,7 +299,7 @@ function createAuthRouter({ db, config, onAvatarUpdated, onCosmeticsUpdated }) {
                 };
             });
 
-            return res.json({ leaderboard, sort });
+            return res.json({ leaderboard, sort, period });
         } catch (err) {
             console.error('[ERROR] /api/leaderboard:', err.message);
             return res.status(500).json({ error: 'Database error' });
@@ -308,7 +378,7 @@ function createAuthRouter({ db, config, onAvatarUpdated, onCosmeticsUpdated }) {
                 [row.elo]
             );
 
-            const [fedMostTo, fedMostBy, agg] = await Promise.all([
+            const [fedMostTo, fedMostBy, agg, matchAgg] = await Promise.all([
                 db.all(
                     `SELECT to_user AS opponent, qs_fed, hearts_fed, moon_blocked, matches_together
                      FROM rivalry_stats
@@ -326,9 +396,20 @@ function createAuthRouter({ db, config, onAvatarUpdated, onCosmeticsUpdated }) {
                     [cleanUsername]
                 ),
                 db.get(
-                    `SELECT COALESCE(SUM(qs_fed), 0) AS qs_fed_total, COALESCE(SUM(moon_blocked), 0) AS moon_blocked_total
+                    `SELECT COALESCE(SUM(qs_fed), 0) AS qs_fed_total,
+                            COALESCE(SUM(hearts_fed), 0) AS hearts_fed_total,
+                            COALESCE(SUM(moon_blocked), 0) AS moon_blocked_total,
+                            COALESCE(MAX(matches_together), 0) AS matches_together
                      FROM rivalry_stats
                      WHERE from_user = ?`,
+                    [cleanUsername]
+                ),
+                db.get(
+                    `SELECT COUNT(*) AS total_matches,
+                            AVG(score) AS avg_score,
+                            SUM(CASE WHEN rank <= 2 THEN 1 ELSE 0 END) AS top2_count
+                     FROM match_history
+                     WHERE username = ?`,
                     [cleanUsername]
                 )
             ]);
@@ -343,12 +424,19 @@ function createAuthRouter({ db, config, onAvatarUpdated, onCosmeticsUpdated }) {
                 equipped_avatar_frame: row.equipped_avatar_frame
             });
 
+            const playstyle = computePlaystyleProfile({
+                user: row,
+                matchAgg: matchAgg || {},
+                rivalryAgg: agg || {}
+            });
+
             return res.json({
                 user: {
                     ...sanitizeUser(row),
                     rank: rankRow ? rankRow.rank : '-',
                     tier: getEloTier(row.elo),
                     cosmetics,
+                    playstyle,
                     rivalries: {
                         fedMostTo,
                         fedMostBy,
