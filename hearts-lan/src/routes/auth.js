@@ -62,7 +62,7 @@ function createAuthMiddleware(config) {
     };
 }
 
-function createAuthRouter({ db, config, onAvatarUpdated }) {
+function createAuthRouter({ db, config, onAvatarUpdated, onCosmeticsUpdated }) {
     const router = express.Router();
     const requireAuth = createAuthMiddleware(config);
     const authLimiter = createRateLimiter({
@@ -183,7 +183,9 @@ function createAuthRouter({ db, config, onAvatarUpdated }) {
                     : 'COALESCE(elo, 1200) DESC, wins DESC, games_played ASC');
 
             const rows = await db.all(
-                `SELECT username, wins, games_played, shoot_moons, busts, avatar, COALESCE(elo, 1200) AS elo
+                `SELECT username, wins, games_played, shoot_moons, busts, avatar, COALESCE(elo, 1200) AS elo,
+                        COALESCE(equipped_card_back, '') AS equipped_card_back,
+                        COALESCE(equipped_avatar_frame, '') AS equipped_avatar_frame
                  FROM users
                  WHERE games_played > 0
                  ORDER BY ${orderClause}
@@ -206,7 +208,9 @@ function createAuthRouter({ db, config, onAvatarUpdated }) {
                     shoot_moons: row.shoot_moons,
                     elo,
                     qs_fed_total: riv.qs_fed_total || 0,
-                    moon_blocked_total: riv.moon_blocked_total || 0
+                    moon_blocked_total: riv.moon_blocked_total || 0,
+                    equipped_card_back: row.equipped_card_back,
+                    equipped_avatar_frame: row.equipped_avatar_frame
                 });
                 return {
                     rank: index + 1,
@@ -289,7 +293,10 @@ function createAuthRouter({ db, config, onAvatarUpdated }) {
         try {
             const cleanUsername = typeof req.params.username === 'string' ? req.params.username.trim() : '';
             const row = await db.get(
-                'SELECT id, username, games_played, wins, shoot_moons, busts, avatar, COALESCE(elo, 1200) AS elo FROM users WHERE username = ?',
+                `SELECT id, username, games_played, wins, shoot_moons, busts, avatar, COALESCE(elo, 1200) AS elo,
+                        COALESCE(equipped_card_back, '') AS equipped_card_back,
+                        COALESCE(equipped_avatar_frame, '') AS equipped_avatar_frame
+                 FROM users WHERE username = ?`,
                 [cleanUsername]
             );
             if (!row) {
@@ -331,7 +338,9 @@ function createAuthRouter({ db, config, onAvatarUpdated }) {
                 shoot_moons: row.shoot_moons,
                 elo: row.elo,
                 qs_fed_total: agg?.qs_fed_total || 0,
-                moon_blocked_total: agg?.moon_blocked_total || 0
+                moon_blocked_total: agg?.moon_blocked_total || 0,
+                equipped_card_back: row.equipped_card_back,
+                equipped_avatar_frame: row.equipped_avatar_frame
             });
 
             return res.json({
@@ -383,6 +392,74 @@ function createAuthRouter({ db, config, onAvatarUpdated }) {
             return res.json({ success: true });
         } catch (err) {
             console.error('[ERROR] /api/updateAvatar:', err.message);
+            return res.status(500).json({ error: 'Database error' });
+        }
+    });
+
+    router.post('/updateCosmetics', requireAuth, async (req, res) => {
+        try {
+            if (req.user.isGuest) {
+                return res.status(403).json({ error: 'Guest accounts cannot customize cosmetics' });
+            }
+            const authUsername = req.user.username;
+            const { cardBack, avatarFrame } = req.body || {};
+
+            const [row, agg] = await Promise.all([
+                db.get(
+                    `SELECT wins, shoot_moons, COALESCE(elo, 1200) AS elo,
+                            COALESCE(equipped_card_back, '') AS equipped_card_back,
+                            COALESCE(equipped_avatar_frame, '') AS equipped_avatar_frame
+                     FROM users WHERE username = ?`,
+                    [authUsername]
+                ),
+                db.get(
+                    'SELECT COALESCE(SUM(qs_fed), 0) AS qs_fed_total, COALESCE(SUM(moon_blocked), 0) AS moon_blocked_total FROM rivalry_stats WHERE from_user = ?',
+                    [authUsername]
+                )
+            ]);
+            if (!row) return res.status(404).json({ error: 'User not found' });
+
+            const current = computeCosmetics({
+                wins: row.wins,
+                shoot_moons: row.shoot_moons,
+                elo: row.elo,
+                qs_fed_total: agg?.qs_fed_total || 0,
+                moon_blocked_total: agg?.moon_blocked_total || 0,
+                equipped_card_back: row.equipped_card_back,
+                equipped_avatar_frame: row.equipped_avatar_frame
+            });
+
+            const nextBack = typeof cardBack === 'string' && cardBack.trim()
+                ? cardBack.trim()
+                : current.cardBack;
+            const nextFrame = typeof avatarFrame === 'string' && avatarFrame.trim()
+                ? avatarFrame.trim()
+                : current.avatarFrame;
+
+            if (!current.unlockedCardBacks.includes(nextBack)) {
+                return res.status(403).json({ error: 'Card back not unlocked yet' });
+            }
+            if (!current.unlockedAvatarFrames.includes(nextFrame)) {
+                return res.status(403).json({ error: 'Avatar frame not unlocked yet' });
+            }
+
+            await db.run(
+                'UPDATE users SET equipped_card_back = ?, equipped_avatar_frame = ? WHERE username = ?',
+                [nextBack, nextFrame, authUsername]
+            );
+
+            const updated = {
+                ...current,
+                cardBack: nextBack,
+                avatarFrame: nextFrame
+            };
+            if (typeof onCosmeticsUpdated === 'function') {
+                onCosmeticsUpdated(authUsername);
+            }
+
+            return res.json({ success: true, cosmetics: updated });
+        } catch (err) {
+            console.error('[ERROR] /api/updateCosmetics:', err.message);
             return res.status(500).json({ error: 'Database error' });
         }
     });

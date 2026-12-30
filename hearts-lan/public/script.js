@@ -42,6 +42,21 @@ const lastTrickModal = document.getElementById('last-trick-modal');
 const lastTrickSummaryEl = document.getElementById('last-trick-summary');
 const lastTrickCardsEl = document.getElementById('last-trick-cards');
 const closeLastTrickBtn = document.getElementById('close-last-trick-btn');
+const sharePreviewModal = document.getElementById('share-preview-modal');
+const sharePreviewImg = document.getElementById('share-preview-img');
+const downloadSharePngBtn = document.getElementById('download-share-png-btn');
+const closeSharePreviewBtn = document.getElementById('close-share-preview-btn');
+const editRulesModal = document.getElementById('edit-rules-modal');
+const editRulesForm = document.getElementById('edit-rules-form');
+const closeEditRulesBtn = document.getElementById('close-edit-rules-btn');
+const editRuleTargetScoreEl = document.getElementById('edit-rule-target-score');
+const editRuleAiDifficultyEl = document.getElementById('edit-rule-ai-difficulty');
+const editRuleJackDiamondsEl = document.getElementById('edit-rule-jack-diamonds');
+const editRuleExactResetEl = document.getElementById('edit-rule-exact-reset');
+const editRuleAllowDoubleEl = document.getElementById('edit-rule-allow-double');
+const editRuleSecretBountyEl = document.getElementById('edit-rule-secret-bounty');
+const editRuleChaosModeEl = document.getElementById('edit-rule-chaos-mode');
+const editRuleTeamModeEl = document.getElementById('edit-rule-team-mode');
 
 // Auth UI
 const authForm = document.getElementById('auth-form');
@@ -108,6 +123,7 @@ const hostBotActions = document.getElementById('host-bot-actions');
 const addBotBtn = document.getElementById('add-bot-btn');
 const fillBotsBtn = document.getElementById('fill-bots-btn');
 const removeBotBtn = document.getElementById('remove-bot-btn');
+const editRulesBtn = document.getElementById('edit-rules-btn');
 const startGameBtn = document.getElementById('start-game-btn');
 const notificationArea = document.getElementById('notification-area');
 const gamePhaseEl = document.getElementById('game-phase');
@@ -167,6 +183,7 @@ let latestRivalries = null;
 let activeLeaderboardTab = 'elo';
 let latestGameState = null;
 let latestMatchSummary = null;
+let latestShareCardDataUrl = null;
 let latestRoundReview = null;
 let hasClickedReadyNext = false;
 let pendingDoubleCard = null;
@@ -229,10 +246,10 @@ function cardKey(card) {
     return `${card.suit}-${card.rank}`;
 }
 
-function getPassDirectionLabel(dir) {
+function getPassDirectionLabel(dir, isTeamMode = false) {
     if (dir === 0) return t('passLeft');
     if (dir === 1) return t('passRight');
-    if (dir === 2) return t('passAcross');
+    if (dir === 2) return isTeamMode ? t('passToTeammate') : t('passAcross');
     if (dir === 3) return t('passHold');
     return '';
 }
@@ -490,7 +507,7 @@ function resetLocalGameUI() {
     totalScoreListEl.innerHTML = '';
     gamePhaseEl.textContent = t('waitingCount', { count: 0 });
     turnBannerEl.classList.add('hidden');
-    turnBannerEl.classList.remove('my-turn', 'paused-banner');
+    turnBannerEl.classList.remove('my-turn', 'paused-banner', 'teammate-pass');
     passDirectionEl.textContent = '';
     heartsBrokenBadge.classList.add('hidden');
     passArrowEl.className = 'hidden';
@@ -512,6 +529,8 @@ function resetLocalGameUI() {
     scoreboardModal.classList.add('hidden');
     roundHistoryModal.classList.add('hidden');
     lastTrickModal.classList.add('hidden');
+    if (sharePreviewModal) sharePreviewModal.classList.add('hidden');
+    if (editRulesModal) editRulesModal.classList.add('hidden');
     emotePicker.classList.add('hidden');
     if (throwPicker) throwPicker.classList.add('hidden');
     if (appearancePopover) appearancePopover.classList.add('hidden');
@@ -530,6 +549,7 @@ function resetLocalGameUI() {
     if (feltInlayEl) feltInlayEl.classList.remove('moon-threat-active');
     if (danmakuLane) danmakuLane.innerHTML = '';
     latestMatchSummary = null;
+    latestShareCardDataUrl = null;
     latestRoundReview = null;
     hasClickedReadyNext = false;
     pendingDoubleCard = null;
@@ -937,6 +957,21 @@ socket.io.on('reconnect', () => {
     showToast('Reconnected to server!', 'success');
 });
 
+function handleForegroundResume() {
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    const token = getAuthToken();
+    if (!token) return;
+    if (!socket.connected) {
+        socket.auth = { token };
+        socket.connect();
+    } else if (currentRoomId) {
+        socket.emit('syncRoomState', currentRoomId);
+    }
+}
+
+document.addEventListener('visibilitychange', handleForegroundResume);
+window.addEventListener('online', handleForegroundResume);
+
 socket.on('activeRoom', ({ roomId, roomName }) => {
     if (!currentRoomId && roomId) {
         showToast(`Rejoining active game: ${roomName}`, 'info');
@@ -1330,8 +1365,36 @@ if (saveShareCardBtn) {
     saveShareCardBtn.addEventListener('click', () => {
         if (!latestMatchSummary || !window.HeartsShareCard) return;
         const lang = window.HeartsI18n ? window.HeartsI18n.getLang() : 'en';
+        if (sharePreviewModal && sharePreviewImg && window.HeartsShareCard.generateShareCardDataUrl) {
+            latestShareCardDataUrl = window.HeartsShareCard.generateShareCardDataUrl(latestMatchSummary, lang);
+            if (latestShareCardDataUrl) {
+                sharePreviewImg.src = latestShareCardDataUrl;
+                sharePreviewModal.classList.remove('hidden');
+                return;
+            }
+        }
         window.HeartsShareCard.downloadShareCard(latestMatchSummary, lang);
         showToast(t('shareCardSaved'), 'success');
+    });
+}
+
+if (downloadSharePngBtn) {
+    downloadSharePngBtn.addEventListener('click', () => {
+        if (!latestMatchSummary || !window.HeartsShareCard) return;
+        const lang = window.HeartsI18n ? window.HeartsI18n.getLang() : 'en';
+        window.HeartsShareCard.downloadShareCard(latestMatchSummary, lang, latestShareCardDataUrl);
+        showToast(t('shareCardSaved'), 'success');
+    });
+}
+
+if (closeSharePreviewBtn && sharePreviewModal) {
+    closeSharePreviewBtn.addEventListener('click', () => {
+        sharePreviewModal.classList.add('hidden');
+    });
+    sharePreviewModal.addEventListener('click', (e) => {
+        if (e.target === sharePreviewModal) {
+            sharePreviewModal.classList.add('hidden');
+        }
     });
 }
 
@@ -1560,6 +1623,56 @@ fillBotsBtn.addEventListener('click', () => {
 removeBotBtn.addEventListener('click', () => {
     if (!currentRoomId || !checkOperationCooldown('botAction', 350)) return;
     socket.emit('removeBot', currentRoomId);
+});
+
+if (editRulesBtn && editRulesModal) {
+    editRulesBtn.addEventListener('click', () => {
+        if (!currentRoomState || !currentRoomState.rules) return;
+        const r = currentRoomState.rules;
+        if (editRuleTargetScoreEl) editRuleTargetScoreEl.value = String(r.targetScore || 100);
+        if (editRuleAiDifficultyEl) editRuleAiDifficultyEl.value = r.aiDifficulty || 'expert';
+        if (editRuleJackDiamondsEl) editRuleJackDiamondsEl.checked = Boolean(r.jackOfDiamonds);
+        if (editRuleExactResetEl) editRuleExactResetEl.checked = Boolean(r.exactReset);
+        if (editRuleAllowDoubleEl) editRuleAllowDoubleEl.checked = Boolean(r.allowDouble);
+        if (editRuleSecretBountyEl) editRuleSecretBountyEl.checked = Boolean(r.secretBounty);
+        if (editRuleChaosModeEl) editRuleChaosModeEl.checked = Boolean(r.chaosMode);
+        if (editRuleTeamModeEl) editRuleTeamModeEl.checked = Boolean(r.teamMode);
+        editRulesModal.classList.remove('hidden');
+    });
+}
+
+if (editRulesForm && editRulesModal) {
+    editRulesForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!currentRoomId) return;
+        const rules = {
+            targetScore: Number(editRuleTargetScoreEl?.value) || 100,
+            aiDifficulty: editRuleAiDifficultyEl?.value === 'casual' ? 'casual' : 'expert',
+            jackOfDiamonds: Boolean(editRuleJackDiamondsEl?.checked),
+            exactReset: Boolean(editRuleExactResetEl?.checked),
+            allowDouble: Boolean(editRuleAllowDoubleEl?.checked),
+            secretBounty: Boolean(editRuleSecretBountyEl?.checked),
+            chaosMode: Boolean(editRuleChaosModeEl?.checked),
+            teamMode: Boolean(editRuleTeamModeEl?.checked)
+        };
+        socket.emit('updateRules', { roomId: currentRoomId, rules });
+        editRulesModal.classList.add('hidden');
+    });
+}
+
+if (closeEditRulesBtn && editRulesModal) {
+    closeEditRulesBtn.addEventListener('click', () => {
+        editRulesModal.classList.add('hidden');
+    });
+    editRulesModal.addEventListener('click', (e) => {
+        if (e.target === editRulesModal) {
+            editRulesModal.classList.add('hidden');
+        }
+    });
+}
+
+socket.on('rulesUpdated', ({ by }) => {
+    showToast(t('rulesUpdatedToast', { by: by || 'Host' }), 'info');
 });
 
 autoPlayBanner.addEventListener('click', () => {
@@ -2081,76 +2194,18 @@ function renderProfileStats(stats) {
 
 function renderProfileRivalries(user) {
     if (!profileRivalrySectionEl) return;
-    profileRivalrySectionEl.innerHTML = '';
-    if (!user || myIsGuest) {
+    if (!user || myIsGuest || !window.HeartsWardrobe) {
+        profileRivalrySectionEl.innerHTML = '';
         profileRivalrySectionEl.classList.add('hidden');
         return;
     }
-
-    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
-    const cardBackNames = {
-        classic: isZh ? '经典皇家蓝' : 'Classic Royal Blue',
-        crimson_royal: isZh ? '绯红礼赞 (5胜)' : 'Crimson Royal (5W)',
-        amethyst_queen: isZh ? '紫晶黑桃Q (15胜/10喂猪)' : 'Amethyst Queen',
-        starlight_gold: isZh ? '星辉鎏金 (5射月/1450分)' : 'Starlight Gold'
-    };
-    const frameNames = {
-        default: isZh ? '默认' : 'Default',
-        emerald: isZh ? '翡翠环 (3胜)' : 'Emerald Ring',
-        gold: isZh ? '荣耀金框 (10胜/1350分)' : 'Gold Frame',
-        grandmaster: isZh ? '宗师流光框 (1500分/10射月)' : 'Grandmaster Aura'
-    };
-
-    const cosmetics = user.cosmetics || { cardBack: 'classic', avatarFrame: 'default', badges: [] };
-    const cosBlock = document.createElement('div');
-    cosBlock.className = 'profile-cosmetics-card';
-    const cosTitle = document.createElement('div');
-    cosTitle.className = 'profile-sub-title';
-    cosTitle.textContent = t('profileCosmetics');
-    cosBlock.appendChild(cosTitle);
-
-    const cosRow = document.createElement('div');
-    cosRow.className = 'profile-cosmetics-row';
-    if (window.HeartsCardArt) {
-        const preview = document.createElement('span');
-        preview.className = 'cosmetic-cardback-preview';
-        preview.innerHTML = window.HeartsCardArt.getCardBackSvg('cosmetic-cb-svg', cosmetics.cardBack);
-        cosRow.appendChild(preview);
-    }
-    const meta = document.createElement('div');
-    meta.className = 'cosmetic-meta-text';
-    meta.textContent = `${t('cardBackLabel')}: ${cardBackNames[cosmetics.cardBack] || cosmetics.cardBack} · ${t('avatarFrameLabel')}: ${frameNames[cosmetics.avatarFrame] || cosmetics.avatarFrame}`;
-    cosRow.appendChild(meta);
-    cosBlock.appendChild(cosRow);
-    profileRivalrySectionEl.appendChild(cosBlock);
-
-    const riv = user.rivalries;
-    if (riv && ((riv.fedMostTo && riv.fedMostTo.length) || (riv.fedMostBy && riv.fedMostBy.length))) {
-        const rivBlock = document.createElement('div');
-        rivBlock.className = 'profile-rivalry-card';
-        const rTitle = document.createElement('div');
-        rTitle.className = 'profile-sub-title';
-        rTitle.textContent = t('profileRivalries');
-        rivBlock.appendChild(rTitle);
-
-        if (riv.fedMostTo && riv.fedMostTo.length) {
-            const top = riv.fedMostTo[0];
-            const p = document.createElement('div');
-            p.className = 'rivalry-line';
-            p.textContent = `😈 ${t('fedToLabel')}: ${top.opponent} (♠Q×${top.qs_fed}, ♥×${top.hearts_fed})`;
-            rivBlock.appendChild(p);
-        }
-        if (riv.fedMostBy && riv.fedMostBy.length) {
-            const top = riv.fedMostBy[0];
-            const p = document.createElement('div');
-            p.className = 'rivalry-line';
-            p.textContent = `🎯 ${t('fedByLabel')}: ${top.opponent} (♠Q×${top.qs_fed}, ♥×${top.hearts_fed})`;
-            rivBlock.appendChild(p);
-        }
-        profileRivalrySectionEl.appendChild(rivBlock);
-    }
-
-    profileRivalrySectionEl.classList.remove('hidden');
+    window.HeartsWardrobe.renderProfileWardrobeAndRivalries({
+        container: profileRivalrySectionEl,
+        user,
+        token: getAuthToken(),
+        showToast,
+        onUpdated: () => showProfile()
+    });
 }
 
 function renderMatchHistory(history) {
@@ -2663,7 +2718,7 @@ function renderVariantStatusBar(state) {
 }
 
 function updateTurnBanner(state) {
-    turnBannerEl.classList.remove('hidden', 'my-turn', 'paused-banner');
+    turnBannerEl.classList.remove('hidden', 'my-turn', 'paused-banner', 'teammate-pass');
     if (state.paused) {
         turnBannerEl.textContent = t('pausedBanner');
         turnBannerEl.classList.add('paused-banner');
@@ -2678,6 +2733,9 @@ function updateTurnBanner(state) {
             turnBannerEl.textContent = t('playersPassing');
         } else if (hasPassedThisRound) {
             turnBannerEl.textContent = t('waitingOthersPass');
+        } else if (state.rules?.teamMode && state.passDirection === 2) {
+            turnBannerEl.textContent = t('passToTeammateBanner');
+            turnBannerEl.classList.add('teammate-pass');
         } else {
             turnBannerEl.textContent = t('selectThree');
             turnBannerEl.classList.add('my-turn');
@@ -2717,6 +2775,7 @@ function updateGameUI(state) {
     passDirection = state.passDirection;
 
     botControlsBar.classList.add('hidden');
+    if (editRulesModal) editRulesModal.classList.add('hidden');
     lastTrickBtn.disabled = !state.lastTrick;
 
     if (doublePromptCardEl && state.gamePhase !== 'doubling') {
@@ -2757,7 +2816,7 @@ function updateGameUI(state) {
     }
 
     gamePhaseEl.textContent = t('roundLabel', { n: state.roundNumber + 1 });
-    passDirectionEl.textContent = getPassDirectionLabel(state.passDirection);
+    passDirectionEl.textContent = getPassDirectionLabel(state.passDirection, Boolean(state.rules?.teamMode));
     heartsBrokenBadge.classList.toggle('hidden', !state.heartsBroken);
 
     passArrowEl.className = '';

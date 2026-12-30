@@ -1016,6 +1016,131 @@ async function testPhase3VariantsAndTeamMode() {
     s2.disconnect();
 }
 
+async function testPolishCacheBustWardrobeRulesAndSync() {
+    log('\n=== 测试9: 静态资源自动清缓存、互动衣柜 API、等待室热改规则与切回前台同步 ===', 'blue');
+
+    // 1. Automatic cache busting on GET / and version in /api/health
+    const healthResp = await fetch(`${serverUrl}/api/health`);
+    const healthData = await healthResp.json();
+    check(
+        healthResp.status === 200 && typeof healthData.version === 'string' && healthData.version.length >= 6,
+        `/api/health 返回资源指纹版本号 (${healthData.version})`
+    );
+
+    const indexResp = await fetch(`${serverUrl}/`);
+    const indexHtml = await indexResp.text();
+    const cacheHeader = indexResp.headers.get('cache-control') || '';
+    check(
+        indexResp.status === 200 &&
+        cacheHeader.includes('no-cache') &&
+        indexHtml.includes(`style.css?v=${healthData.version}`) &&
+        indexHtml.includes(`wardrobe.js?v=${healthData.version}`) &&
+        indexHtml.includes(`script.js?v=${healthData.version}`),
+        '首页 HTML 返回 no-cache 响应头并自动注入 ?v= 资源版本参数'
+    );
+
+    // 2. Interactive cosmetics wardrobe API (unlock validation + persistence)
+    const { token: wToken } = await registerAndLogin('wardrobe_tester', 'password123');
+    // Grant enough wins in DB to unlock crimson_royal & emerald (not starlight_gold)
+    await appInstance.db.run('UPDATE users SET wins = 6 WHERE username = ?', ['wardrobe_tester']);
+
+    const lockedResp = await fetch(`${serverUrl}/api/updateCosmetics`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${wToken}` },
+        body: JSON.stringify({ cardBack: 'starlight_gold' })
+    });
+    check(lockedResp.status === 403, '衣柜接口拒绝装备尚未解锁的稀有皮肤 (403)');
+
+    const equipResp = await fetch(`${serverUrl}/api/updateCosmetics`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${wToken}` },
+        body: JSON.stringify({ cardBack: 'classic', avatarFrame: 'emerald' })
+    });
+    const equipData = await equipResp.json();
+    check(
+        equipResp.status === 200 &&
+        equipData.success === true &&
+        equipData.cosmetics?.cardBack === 'classic' &&
+        equipData.cosmetics?.avatarFrame === 'emerald',
+        '衣柜接口允许在已解锁皮肤之间自由切换佩戴'
+    );
+
+    const profResp = await fetch(`${serverUrl}/api/profile/wardrobe_tester`);
+    const profData = await profResp.json();
+    check(
+        profResp.status === 200 &&
+        profData.user?.cosmetics?.cardBack === 'classic' &&
+        profData.user?.cosmetics?.avatarFrame === 'emerald' &&
+        Array.isArray(profData.user?.cosmetics?.unlockedCardBacks) &&
+        profData.user.cosmetics.unlockedCardBacks.includes('crimson_royal'),
+        '个人资料持久化返回已装备外观与完整已解锁列表'
+    );
+
+    // 3. Waiting-room updateRules (host succeeds, non-host rejected) + syncRoomState
+    const { token: gToken } = await registerAndLogin('rules_guest', 'password123');
+    const hostSock = await createTestClient(wToken);
+    const guestSock = await createTestClient(gToken);
+
+    const createdP = waitForEvent(hostSock, 'roomCreated');
+    hostSock.emit('createRoom', { name: 'Live Rules Table', targetScore: 100 });
+    const roomId = await createdP;
+
+    const jHostP = waitForEvent(hostSock, 'roomState');
+    hostSock.emit('joinRoom', roomId);
+    await jHostP;
+
+    const jGuestP = waitForEvent(guestSock, 'roomState');
+    guestSock.emit('joinRoom', roomId);
+    await jGuestP;
+
+    // Non-host updateRules must fail
+    const nonHostErrP = waitForEvent(guestSock, 'error');
+    guestSock.emit('updateRules', { roomId, rules: { targetScore: 50, teamMode: true } });
+    const nonHostErr = await nonHostErrP;
+    check(nonHostErr.includes('Only host'), '非房主尝试等待室改规则被服务端拒绝');
+
+    // Host updateRules must succeed & broadcast rulesUpdated
+    const rulesUpdP = waitForEvent(guestSock, 'rulesUpdated');
+    hostSock.emit('updateRules', {
+        roomId,
+        rules: { targetScore: 50, teamMode: true, chaosMode: true, exactReset: true }
+    });
+    const rulesUpd = await rulesUpdP;
+    check(
+        rulesUpd &&
+        rulesUpd.by === 'wardrobe_tester' &&
+        rulesUpd.rules.targetScore === 50 &&
+        rulesUpd.rules.teamMode === true &&
+        rulesUpd.rules.chaosMode === true,
+        '房主等待室热改规则成功并实时广播 rulesUpdated'
+    );
+
+    // Fill bots to start game, then verify syncRoomState pushes roomState + gameState + yourHand
+    let startedState = null;
+    hostSock.on('gameState', gs => { startedState = gs; });
+    hostSock.emit('fillBots', roomId);
+    const startDeadline = Date.now() + 5000;
+    while (!startedState && Date.now() < startDeadline) {
+        await wait(25);
+    }
+
+    const syncRoomP = waitForEvent(hostSock, 'roomState');
+    const syncGameP = waitForEvent(hostSock, 'gameState');
+    const syncHandP = waitForEvent(hostSock, 'yourHand');
+    hostSock.emit('syncRoomState', roomId);
+    const [syncedRoom, syncedGame, syncedHand] = await Promise.all([syncRoomP, syncGameP, syncHandP]);
+    check(
+        Boolean(syncedRoom?.id === roomId && syncedGame?.gamePhase && Array.isArray(syncedHand) && syncedHand.length > 0),
+        '切回前台触发 syncRoomState 立即补推完整 roomState、gameState 与手牌'
+    );
+
+    hostSock.emit('leaveRoom', roomId);
+    guestSock.emit('leaveRoom', roomId);
+    await wait(80);
+    hostSock.disconnect();
+    guestSock.disconnect();
+}
+
 async function runAllTests() {
     log('========================================', 'cyan');
     log('   红心大战自动化集成测试', 'cyan');
@@ -1049,6 +1174,7 @@ async function runAllTests() {
         await testPrivatePasswordKickAndAutoPlay();
         await testPhase2EloRivalryReviewAndReadyNext();
         await testPhase3VariantsAndTeamMode();
+        await testPolishCacheBustWardrobeRulesAndSync();
     } catch (error) {
         failedTests++;
         log(`\n测试执行出错: ${error.stack || error.message}`, 'red');
