@@ -198,7 +198,10 @@
             axisSnipe: 'Snipe',
             axisMoon: 'Moon',
             axisGuard: 'Guard',
-            axisClutch: 'Clutch'
+            axisClutch: 'Clutch',
+            rulesGuideBtn: '📖 Rules',
+            viewModeRules: '📖 View Rules',
+            waitingCountOf: 'Waiting ({count}/{max})'
         },
         zh: {
             appTitle: '♠ 红心大战 ♥',
@@ -398,7 +401,10 @@
             axisSnipe: '喂猪',
             axisMoon: '射月',
             axisGuard: '断月',
-            axisClutch: '稳定'
+            axisClutch: '稳定',
+            rulesGuideBtn: '📖 规则百科',
+            viewModeRules: '📖 看玩法规则',
+            waitingCountOf: '等待中 ({count}/{max})'
         }
     };
 

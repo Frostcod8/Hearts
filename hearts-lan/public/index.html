@@ -48,6 +48,7 @@
             <h2 data-i18n="lobbyTitle">♠ Hearts Lobby</h2>
             <div class="lobby-controls">
                 <span id="lobby-username" class="lobby-user-label"></span>
+                <button type="button" id="lobby-rules-btn" class="rules-guide-trigger" data-i18n="rulesGuideBtn">📖 Rules</button>
                 <button type="button" class="lang-toggle-btn">中文</button>
                 <button type="button" id="show-profile-btn" data-i18n="profile">Profile</button>
                 <button type="button" id="logout-btn" data-i18n="logout">Logout</button>
@@ -61,6 +62,13 @@
                 </div>
                 <ul id="room-list"></ul>
                 <form class="create-room-panel" id="create-room-form">
+                    <div class="game-mode-picker-wrap">
+                        <div id="game-mode-selector" class="game-mode-selector"></div>
+                        <div class="game-mode-meta-row">
+                            <span id="game-mode-tagline" class="game-mode-tagline"></span>
+                            <button type="button" id="mode-quick-rules-btn" class="ghost-btn mode-rule-link" data-i18n="viewModeRules">📖 Rules</button>
+                        </div>
+                    </div>
                     <div class="create-room-row">
                         <input type="text" id="new-room-name" data-i18n-placeholder="roomNamePlaceholder" placeholder="Room Name" maxlength="30">
                         <input type="password" id="new-room-password" data-i18n-placeholder="roomPassPlaceholder" placeholder="Password (optional)" maxlength="32">
@@ -68,7 +76,7 @@
                     </div>
                     <div class="room-options-row">
                         <label class="rule-field">
-                            <span data-i18n="targetScoreLabel">Target</span>
+                            <span id="rule-target-label" data-i18n="targetScoreLabel">Target</span>
                             <select id="rule-target-score">
                                 <option value="100" data-i18n="target100" selected>100</option>
                                 <option value="50" data-i18n="target50">50</option>
@@ -76,7 +84,7 @@
                                 <option value="1" data-i18n="targetBlitz1">⚡ 1-Round Blitz</option>
                             </select>
                         </label>
-                        <label class="rule-field">
+                        <label class="rule-field" id="rule-series-wrap">
                             <span data-i18n="seriesLabel">Series</span>
                             <select id="rule-series-length">
                                 <option value="1" data-i18n="seriesSingle" selected>Single</option>
@@ -91,7 +99,7 @@
                                 <option value="casual" data-i18n="aiCasual">Casual</option>
                             </select>
                         </label>
-                        <label class="rule-check">
+                        <label class="rule-check" id="rule-jack-wrap">
                             <input type="checkbox" id="rule-jack-diamonds">
                             <span data-i18n="jackDiamondsLabel">♦J (-10 pts)</span>
                         </label>
@@ -100,7 +108,7 @@
                             <span data-i18n="privateRoomLabel">Private (invite only)</span>
                         </label>
                     </div>
-                    <details class="variants-accordion">
+                    <details class="variants-accordion" id="hearts-variants-accordion">
                         <summary data-i18n="variantsSummary">🎲 Party &amp; Variant Rules (Optional)</summary>
                         <div class="room-options-row variants-grid">
                             <label class="rule-check" title="Hitting target score exactly resets score to half">
@@ -197,6 +205,7 @@
                 <button type="button" id="leave-room-btn" data-i18n="leave">Leave</button>
                 <button type="button" id="invite-btn" data-i18n="invite" title="Copy room invite link">Invite</button>
                 <button type="button" id="scores-modal-btn" data-i18n="scores" title="View round-by-round scores">Scores</button>
+                <button type="button" id="in-game-rules-btn" class="rules-guide-trigger" data-i18n="rulesGuideBtn" title="Game Rules Encyclopedia">📖 Rules</button>
                 <button type="button" id="last-trick-btn" data-i18n="lastTrick" disabled title="View previous trick">Last Trick</button>
                 <button type="button" id="pause-btn" class="hidden" data-i18n="pauseBtn" title="Pause / Resume game">⏸ Pause</button>
                 <div class="appearance-wrapper">
@@ -261,6 +270,7 @@
                 <div id="rivalry-banner" class="rivalry-banner hidden"></div>
                 <div id="moon-threat-banner" class="moon-threat-banner hidden"></div>
                 <div id="variant-status-bar" class="variant-status-bar hidden"></div>
+                <div id="multi-mode-hud" class="multi-mode-hud hidden"></div>
             </div>
             <!-- Phase 3: Open Doubling Prompt -->
             <div id="double-prompt-card" class="variant-action-card hidden">
@@ -374,6 +384,8 @@
 
             <!-- Center Trick Area -->
             <div class="trick-area" id="trick-area"></div>
+            <!-- Multi-Game Center Stage (Big Two / Dou Dizhu / Cheat) -->
+            <div class="multi-table-center hidden" id="multi-table-center"></div>
 
             <!-- My Hand -->
             <div class="player-area bottom" id="player-me">
@@ -381,6 +393,7 @@
                 <div class="score-float-anchor"></div>
                 <button type="button" id="autoplay-banner" class="hidden" data-i18n="autoPlayBanner">🤖 Auto-Play ON — Tap to Resume</button>
                 <div id="tap-hint" class="hidden"></div>
+                <div id="multi-action-bar" class="multi-action-bar hidden"></div>
                 <div class="my-hand" id="my-hand"></div>
                 <div class="bottom-bar">
                     <div class="me-badge">
@@ -575,6 +588,22 @@
         </div>
     </div>
 
+    <!-- 7-Game Rules Encyclopedia Modal (Accessible from Lobby & In-Game) -->
+    <div id="rules-guide-modal" class="modal-overlay hidden">
+        <div class="modal-content large rules-guide-modal-card">
+            <div class="rules-guide-header">
+                <h2 id="rules-guide-title">📖 牌友俱乐部 · 7款玩法规则百科</h2>
+                <button type="button" id="close-rules-guide-btn" class="ghost-btn rules-close-x" aria-label="Close">✕</button>
+            </div>
+            <div id="rules-guide-tabs" class="rules-guide-tabs"></div>
+            <div id="rules-guide-body" class="rules-guide-body"></div>
+            <div class="rules-guide-footer">
+                <button type="button" id="rules-guide-play-btn" class="accent-btn hidden"></button>
+                <button type="button" class="secondary-inline-btn" onclick="window.HeartsRulesGuide && window.HeartsRulesGuide.close()" data-i18n="close">Close</button>
+            </div>
+        </div>
+    </div>
+
     <script src="/socket.io/socket.io.js"></script>
     <script src="/js/rules.js"></script>
     <script src="i18n.js"></script>
@@ -583,6 +612,8 @@
     <script src="avatars.js"></script>
     <script src="shareCard.js"></script>
     <script src="wardrobe.js"></script>
+    <script src="rulesGuide.js"></script>
+    <script src="multiGame.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

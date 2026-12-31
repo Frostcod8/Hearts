@@ -4,14 +4,16 @@
         S: 'M12 2.2C9.1 6.4 4.2 9.8 4.2 14.3c0 2.7 2 4.6 4.4 4.6 1.4 0 2.5-.6 3.1-1.5-.1 1.6-.7 3.1-2.1 4.4h4.8c-1.4-1.3-2-2.8-2.1-4.4.6.9 1.7 1.5 3.1 1.5 2.4 0 4.4-1.9 4.4-4.6 0-4.5-4.9-7.9-7.8-12.1z',
         H: 'M12 21.4C10.5 19.9 3.6 14.5 3.6 9.1c0-3 2.3-5.3 5-5.3 1.7 0 2.9.9 3.4 2.1.5-1.2 1.7-2.1 3.4-2.1 2.7 0 5 2.3 5 5.3 0 5.4-6.9 10.8-8.4 12.3z',
         D: 'M12 2.2C14.3 6.2 16.9 9.5 20.6 12c-3.7 2.5-6.3 5.8-8.6 9.8-2.3-4-4.9-7.3-8.6-9.8 3.7-2.5 6.3-5.8 8.6-9.8z',
-        C: 'M12 3.1a3.65 3.65 0 0 0-3.65 3.65c0 1.25.63 2.35 1.58 3a3.7 3.7 0 0 0-5.43 3.27A3.7 3.7 0 0 0 8.2 16.7c1.25 0 2.36-.62 3.03-1.57-.12 1.9-.7 3.65-2.08 5.27h5.7c-1.38-1.62-1.96-3.37-2.08-5.27.67.95 1.78 1.57 3.03 1.57a3.7 3.7 0 0 0 3.7-3.68 3.7 3.7 0 0 0-5.43-3.27c.95-.65 1.58-1.75 1.58-3A3.65 3.65 0 0 0 12 3.1z'
+        C: 'M12 3.1a3.65 3.65 0 0 0-3.65 3.65c0 1.25.63 2.35 1.58 3a3.7 3.7 0 0 0-5.43 3.27A3.7 3.7 0 0 0 8.2 16.7c1.25 0 2.36-.62 3.03-1.57-.12 1.9-.7 3.65-2.08 5.27h5.7c-1.38-1.62-1.96-3.37-2.08-5.27.67.95 1.78 1.57 3.03 1.57a3.7 3.7 0 0 0 3.7-3.68 3.7 3.7 0 0 0-5.43-3.27c.95-.65 1.58-1.75 1.58-3A3.65 3.65 0 0 0 12 3.1z',
+        J: 'M12 2l2.6 6.2L21 9.1l-4.9 4.3 1.5 6.6L12 16.6 6.4 20l1.5-6.6L3 9.1l6.4-.9L12 2z'
     };
 
     const SUIT_COLORS = {
         S: { main: '#1a202c', accent: '#39465e', royalBg: '#eef1f6', trim: '#b89443' },
         C: { main: '#1a202c', accent: '#2f4538', royalBg: '#eef3f0', trim: '#b89443' },
         H: { main: '#c82333', accent: '#8e1522', royalBg: '#fdf2f3', trim: '#c79b3b' },
-        D: { main: '#c82333', accent: '#b8421b', royalBg: '#fdf5ee', trim: '#c79b3b' }
+        D: { main: '#c82333', accent: '#b8421b', royalBg: '#fdf5ee', trim: '#c79b3b' },
+        J: { main: '#c82333', accent: '#1e293b', royalBg: '#fff8e6', trim: '#d4a644' }
     };
 
     // Classic poker pip positions in 80x120 inner stage: [x, y, inverted]
@@ -269,7 +271,69 @@
         </svg>`;
     }
 
+    function renderJokerArt(isRed) {
+        const bgId = nextUid(isRed ? 'jkRedBg' : 'jkBlkBg');
+        const goldId = nextUid(isRed ? 'jkRedTrim' : 'jkBlkTrim');
+        const bgTop = isRed ? '#7f1224' : '#1b263b';
+        const bgMid = isRed ? '#4b0915' : '#0f172a';
+        const bgBot = isRed ? '#27050c' : '#070b14';
+        const trim1 = isRed ? '#fff0b3' : '#e2e8f0';
+        const trim2 = isRed ? '#e3b341' : '#94a3b8';
+        const trim3 = isRed ? '#a87216' : '#475569';
+        const hatLeft = isRed ? '#d92638' : '#334155';
+        const hatMid = isRed ? '#f59e0b' : '#64748b';
+        const hatRight = isRed ? '#b91c2e' : '#1e293b';
+        const collar = isRed ? '#fef3c7' : '#e2e8f0';
+        const crestColor = isRed ? '#ffd54f' : '#cbd5e1';
+        const label = isRed ? '大王' : '小王';
+
+        return `<svg class="card-face-svg court-face-svg joker-face-svg" viewBox="0 0 80 120" aria-hidden="true">
+            <defs>
+                <linearGradient id="${bgId}" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="${bgTop}"/>
+                    <stop offset="55%" stop-color="${bgMid}"/>
+                    <stop offset="100%" stop-color="${bgBot}"/>
+                </linearGradient>
+                <linearGradient id="${goldId}" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="${trim1}"/>
+                    <stop offset="50%" stop-color="${trim2}"/>
+                    <stop offset="100%" stop-color="${trim3}"/>
+                </linearGradient>
+            </defs>
+            <rect x="3" y="3" width="74" height="114" rx="6" fill="url(#${bgId})" stroke="url(#${goldId})" stroke-width="2"/>
+            <rect x="6.5" y="6.5" width="67" height="107" rx="3.5" fill="none" stroke="${trim2}" stroke-opacity="0.45" stroke-width="0.9"/>
+            <!-- Starlight aura -->
+            <circle cx="40" cy="48" r="23" fill="${crestColor}" opacity="0.14"/>
+            <circle cx="16" cy="20" r="1.4" fill="${trim1}" opacity="0.85"/>
+            <circle cx="64" cy="20" r="1.4" fill="${trim1}" opacity="0.85"/>
+            <circle cx="17" cy="96" r="1.2" fill="${trim2}" opacity="0.7"/>
+            <circle cx="63" cy="96" r="1.2" fill="${trim2}" opacity="0.7"/>
+            <!-- Jester Tunic -->
+            <path d="M13 108 C15 84 24 75 40 75 C56 75 65 84 67 108 Z" fill="${hatLeft}" stroke="url(#${goldId})" stroke-width="1.4"/>
+            <path d="M24 77 L32 89 L40 79 L48 89 L56 77" fill="${collar}" stroke="url(#${goldId})" stroke-width="1.1" stroke-linejoin="round"/>
+            <!-- Three-Peak Jester Hat with Bells -->
+            <path d="M26 45 C18 32 13 24 19 19 C25 22 30 30 34 39 Z" fill="${hatLeft}" stroke="url(#${goldId})" stroke-width="1"/>
+            <path d="M54 45 C62 32 67 24 61 19 C55 22 50 30 46 39 Z" fill="${hatRight}" stroke="url(#${goldId})" stroke-width="1"/>
+            <path d="M32 41 C34 24 46 24 48 41 Z" fill="${hatMid}" stroke="url(#${goldId})" stroke-width="1"/>
+            <circle cx="18" cy="19" r="3" fill="url(#${goldId})"/>
+            <circle cx="40" cy="18" r="3.4" fill="url(#${goldId})"/>
+            <circle cx="62" cy="19" r="3" fill="url(#${goldId})"/>
+            <!-- Face & Mischievous Mask -->
+            <ellipse cx="40" cy="54" rx="11.5" ry="13" fill="#fce8d5" stroke="${trim2}" stroke-width="0.9"/>
+            <path d="M29 51 Q34.5 47.5 40 51.5 Q45.5 47.5 51 51 Q48 56.5 40 55 Q32 56.5 29 51 Z" fill="${isRed ? '#991b1b' : '#1e293b'}" fill-opacity="0.88"/>
+            <circle cx="35.5" cy="52" r="1.4" fill="#fffdf7"/>
+            <circle cx="44.5" cy="52" r="1.4" fill="#fffdf7"/>
+            <path d="M35.5 60 Q40 64 44.5 60" fill="none" stroke="${isRed ? '#c81e32' : '#334155'}" stroke-width="1.6" stroke-linecap="round"/>
+            <!-- Bottom Royal Label Ribbon -->
+            <rect x="20" y="92" width="40" height="14" rx="7" fill="rgba(0,0,0,0.45)" stroke="url(#${goldId})" stroke-width="1"/>
+            <text x="40" y="102" text-anchor="middle" font-size="9.5" font-weight="800" fill="${trim1}" font-family="sans-serif">${label}</text>
+        </svg>`;
+    }
+
     function getCardFaceSvg(card, options = {}) {
+        if (card.suit === 'J') {
+            return renderJokerArt(card.rank === 'R');
+        }
         const isGradientSpecial = (card.suit === 'S' && card.rank === 'Q')
             || (card.suit === 'D' && card.rank === 'J' && options.jackOfDiamonds);
         if (isGradientSpecial) {

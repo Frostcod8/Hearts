@@ -49,6 +49,8 @@ class GameRoom {
         this.id = id;
         this.name = name;
         this.hostId = hostId;
+        this.gameType = 'hearts';
+        this.maxPlayers = 4;
         this.password = typeof options.password === 'string' ? options.password : '';
         this.isPrivate = Boolean(options.isPrivate);
         this.rules = {
@@ -539,6 +541,8 @@ class GameRoom {
         return {
             id: this.id,
             name: this.name,
+            gameType: this.gameType,
+            maxPlayers: this.maxPlayers,
             host: this.hostId,
             playerCount: this.seatCount(),
             botCount: this.botCount(),
@@ -553,6 +557,8 @@ class GameRoom {
         return {
             id: this.id,
             name: this.name,
+            gameType: this.gameType,
+            maxPlayers: this.maxPlayers,
             hostId: this.hostId,
             hasPassword: Boolean(this.password),
             isPrivate: this.isPrivate,
@@ -580,6 +586,8 @@ class GameRoom {
 
     getPublicState() {
         return {
+            gameType: this.gameType,
+            maxPlayers: this.maxPlayers,
             players: this.players.map(p => (p
                 ? {
                     id: p.id,

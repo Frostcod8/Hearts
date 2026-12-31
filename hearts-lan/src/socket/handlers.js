@@ -1,6 +1,9 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const GameRoom = require('../game/GameRoom');
+const MultiGameRoom = require('../games/MultiGameRoom');
+const { normalizeGameType } = require('../games/registry');
+const gongzhuRules = require('../games/gongzhu');
 const { sanitizeString } = require('../utils/validation');
 const {
     createDeck,
@@ -269,10 +272,22 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 room.status = 'playing';
                 room.roundNumber = 0;
                 room.roundHistory = [];
-                startRound(room);
+                if (room.gameType && room.gameType !== 'hearts') {
+                    room.startRound(multiCtx);
+                } else {
+                    startRound(room);
+                }
             }
         }, countdownSec * 1000);
     }
+
+    const multiCtx = {
+        io,
+        rooms,
+        config,
+        broadcastLobbyRooms,
+        scheduleAutoStart
+    };
 
     function findTwoOfClubs(room) {
         room.players.forEach((p, index) => {
@@ -902,6 +917,9 @@ function registerSocketHandlers({ io, db, rooms, config }) {
             if (!room || !player) {
                 return socket.emit('error', 'Player not in a room');
             }
+            if (room.gameType && room.gameType !== 'hearts') {
+                return room.handleAction(multiCtx, player, 'play', { card }, socket);
+            }
             applyPlayCard(room, player, card, socket);
         } catch (error) {
             logError('handlePlayCard', error, { playerId: player?.id, card });
@@ -1466,6 +1484,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 const isObj = payload && typeof payload === 'object';
                 const rawName = isObj ? payload.name : payload;
                 const cleanRoomName = sanitizeString(rawName, config.roomNameMaxLength) || `${username}'s Room`;
+                const gameType = normalizeGameType(isObj ? payload.gameType : 'hearts');
                 const password = isObj ? sanitizeString(payload.password, config.roomPasswordMaxLength) : '';
                 const isPrivate = isObj ? Boolean(payload.isPrivate) : false;
                 const targetScore = normalizeTargetScore(isObj ? payload.targetScore : config.targetScore, config.targetScore);
@@ -1489,19 +1508,27 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 }
 
                 const roomId = `room_${crypto.randomUUID().slice(0, 8)}`;
-                const room = new GameRoom(roomId, cleanRoomName, username, {
-                    password,
-                    isPrivate,
-                    targetScore,
-                    seriesLength,
-                    jackOfDiamonds,
-                    aiDifficulty,
-                    exactReset,
-                    allowDouble,
-                    secretBounty,
-                    chaosMode,
-                    teamMode
-                });
+                const room = gameType !== 'hearts'
+                    ? new MultiGameRoom(roomId, cleanRoomName, username, {
+                        gameType,
+                        password,
+                        isPrivate,
+                        targetScore: isObj ? payload.targetScore : undefined,
+                        aiDifficulty
+                    })
+                    : new GameRoom(roomId, cleanRoomName, username, {
+                        password,
+                        isPrivate,
+                        targetScore,
+                        seriesLength,
+                        jackOfDiamonds,
+                        aiDifficulty,
+                        exactReset,
+                        allowDouble,
+                        secretBounty,
+                        chaosMode,
+                        teamMode
+                    });
                 rooms[roomId] = room;
                 broadcastLobbyRooms();
                 socket.emit('roomCreated', roomId);
@@ -1575,22 +1602,33 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     socket.emit('gameState', room.getPublicState());
                     if (player) {
                         socket.emit('yourHand', player.hand);
-                        if (room.gamePhase === 'moon_decision' && room.moonShooterId === player.id) {
-                            socket.emit('shootTheMoonOption');
-                        }
-                        if (room.rules.secretBounty && room.bounties.has(player.id)) {
-                            const slot = room.bounties.get(player.id);
-                            if (slot.chosenId) {
-                                socket.emit('bountyChosen', getBountyById(slot.chosenId));
-                            } else {
-                                socket.emit('bountyOptions', { round: room.roundNumber + 1, choices: slot.options });
+                        if (room.gameType === 'hearts') {
+                            if (room.gamePhase === 'moon_decision' && room.moonShooterId === player.id) {
+                                socket.emit('shootTheMoonOption');
                             }
-                        }
-                        if (room.gamePhase === 'doubling') {
-                            for (const [cardCode, info] of room.pendingDoubleHolders.entries()) {
-                                if (info.seatId === player.id && !info.decided) {
-                                    socket.emit('doublePrompt', { card: cardCode, deadline: room.turnDeadline });
+                            if (room.rules.secretBounty && room.bounties.has(player.id)) {
+                                const slot = room.bounties.get(player.id);
+                                if (slot.chosenId) {
+                                    socket.emit('bountyChosen', getBountyById(slot.chosenId));
+                                } else {
+                                    socket.emit('bountyOptions', { round: room.roundNumber + 1, choices: slot.options });
                                 }
+                            }
+                            if (room.gamePhase === 'doubling') {
+                                for (const [cardCode, info] of room.pendingDoubleHolders.entries()) {
+                                    if (info.seatId === player.id && !info.decided) {
+                                        socket.emit('doublePrompt', { card: cardCode, deadline: room.turnDeadline });
+                                    }
+                                }
+                            }
+                        } else if (room.gameType === 'gongzhu' && room.gamePhase === 'selling' && !player.hasSold) {
+                            const avail = gongzhuRules.getSellableInHand(player.hand);
+                            if (avail.length > 0) {
+                                socket.emit('modePrompt', {
+                                    gameType: 'gongzhu',
+                                    type: 'sell',
+                                    options: avail.map(code => gongzhuRules.SELLABLE_CARDS[code])
+                                });
                             }
                         }
                     }
@@ -1653,6 +1691,11 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     enabled: player.isAutoPlay
                 });
                 io.to(room.id).emit('gameState', room.getPublicState());
+
+                if (room.gameType && room.gameType !== 'hearts') {
+                    room.onToggleAutoPlay(multiCtx, player);
+                    return;
+                }
 
                 if (player.isAutoPlay) {
                     if (room.gamePhase === 'passing' && !player.passedCards) {
@@ -1854,7 +1897,11 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 room.status = 'playing';
                 room.roundNumber = 0;
                 room.roundHistory = [];
-                startRound(room);
+                if (room.gameType && room.gameType !== 'hearts') {
+                    room.startRound(multiCtx);
+                } else {
+                    startRound(room);
+                }
             } catch (error) {
                 logError('startGame', error, { username, roomId });
                 socket.emit('error', 'Failed to start game');
@@ -1874,7 +1921,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                 io.to(room.id).emit('readyNextUpdate', {
                     readyUsers: Array.from(room.readyNextSet),
                     readyCount: room.readyNextSet.size + room.botCount(),
-                    totalPlayers: 4,
+                    totalPlayers: room.maxPlayers || 4,
                     humanReady: room.readyNextSet.size,
                     totalHumans: humans.length
                 });
@@ -1904,7 +1951,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         socket.on('declareDouble', ({ card, double } = {}) => {
             try {
                 const { room, player } = findRoomAndPlayerBySocket(socket.id);
-                if (!room || !player) return;
+                if (!room || !player || room.gameType !== 'hearts') return;
                 applyDeclareDouble(room, player, card, Boolean(double), socket);
             } catch (error) {
                 logError('declareDouble', error, { username, card });
@@ -1914,7 +1961,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         socket.on('chooseBounty', (bountyId) => {
             try {
                 const { room, player } = findRoomAndPlayerBySocket(socket.id);
-                if (!room || !player || room.status !== 'playing' || !room.rules.secretBounty) return;
+                if (!room || !player || room.gameType !== 'hearts' || room.status !== 'playing' || !room.rules.secretBounty) return;
                 const slot = room.bounties.get(player.id);
                 if (!slot || slot.chosenId) return;
                 const valid = slot.options.find(b => b.id === bountyId);
@@ -1946,7 +1993,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
         socket.on('declareFlag', (flagId) => {
             try {
                 const { room, player } = findRoomAndPlayerBySocket(socket.id);
-                if (!room || !player || room.status !== 'playing') return;
+                if (!room || !player || room.gameType !== 'hearts' || room.status !== 'playing') return;
                 if (room.gamePhase !== 'playing' && room.gamePhase !== 'doubling') return;
                 if (room.tricksPlayed >= 2) {
                     return socket.emit('error', 'Too late to declare a flag this round');
@@ -1978,7 +2025,7 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     ? roomId
                     : Array.from(socket.rooms).find(r => r.startsWith('room_') && rooms[r]);
                 const room = targetRoomId ? rooms[targetRoomId] : null;
-                if (!room || room.status !== 'playing') return;
+                if (!room || room.gameType !== 'hearts' || room.status !== 'playing') return;
 
                 // Only spectators (not seated players) may place spectator ♠Q bets
                 if (room.findPlayerByUsername(username)) {
@@ -2022,23 +2069,51 @@ function registerSocketHandlers({ io, db, rooms, config }) {
                     socket.emit('gameState', room.getPublicState());
                     if (player) {
                         socket.emit('yourHand', player.hand);
-                        if (room.gamePhase === 'moon_decision' && room.moonShooterId === player.id) {
-                            socket.emit('shootTheMoonOption');
-                        }
-                        if (room.rules.secretBounty && room.bounties.has(player.id)) {
-                            const slot = room.bounties.get(player.id);
-                            if (slot.chosenId) {
-                                socket.emit('bountyChosen', getBountyById(slot.chosenId));
-                            } else {
-                                socket.emit('bountyOptions', { round: room.roundNumber + 1, choices: slot.options });
+                        if (room.gameType === 'hearts') {
+                            if (room.gamePhase === 'moon_decision' && room.moonShooterId === player.id) {
+                                socket.emit('shootTheMoonOption');
+                            }
+                            if (room.rules.secretBounty && room.bounties.has(player.id)) {
+                                const slot = room.bounties.get(player.id);
+                                if (slot.chosenId) {
+                                    socket.emit('bountyChosen', getBountyById(slot.chosenId));
+                                } else {
+                                    socket.emit('bountyOptions', { round: room.roundNumber + 1, choices: slot.options });
+                                }
+                            }
+                        } else if (room.gameType === 'gongzhu' && room.gamePhase === 'selling' && !player.hasSold) {
+                            const avail = gongzhuRules.getSellableInHand(player.hand);
+                            if (avail.length > 0) {
+                                socket.emit('modePrompt', {
+                                    gameType: 'gongzhu',
+                                    type: 'sell',
+                                    options: avail.map(code => gongzhuRules.SELLABLE_CARDS[code])
+                                });
                             }
                         }
-                    } else if (room.spectatorGuesses.has(username)) {
+                    } else if (room.gameType === 'hearts' && room.spectatorGuesses.has(username)) {
                         socket.emit('spectatorGuessAck', room.spectatorGuesses.get(username));
                     }
                 }
             } catch (error) {
                 logError('syncRoomState', error, { username, roomId });
+            }
+        });
+
+        socket.on('gameAction', (payload = {}) => {
+            try {
+                const { room, player } = findRoomAndPlayerBySocket(socket.id);
+                if (!room || !player) {
+                    return socket.emit('error', 'Player not in a room');
+                }
+                if (!room.gameType || room.gameType === 'hearts') {
+                    return socket.emit('error', 'Unsupported action for Hearts');
+                }
+                const action = payload && typeof payload.action === 'string' ? payload.action : '';
+                room.handleAction(multiCtx, player, action, payload, socket);
+            } catch (error) {
+                logError('gameAction', error, { username, action: payload?.action });
+                socket.emit('error', 'Failed to process game action');
             }
         });
 
