@@ -228,8 +228,8 @@
         const quickAiBtn = document.getElementById('quick-ai-btn');
         if (quickAiBtn && !quickAiBtn.disabled) {
             quickAiBtn.textContent = zh
-                ? `🤖 单人打 AI · ${meta.icon}${meta.nameZh}`
-                : `🤖 Solo vs AI · ${meta.icon}${meta.nameEn}`;
+                ? `🤖 单人打 AI · ${meta.nameZh}`
+                : `🤖 Solo vs AI · ${meta.nameEn}`;
         }
     }
 

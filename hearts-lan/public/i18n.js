@@ -1,15 +1,15 @@
 (function () {
     const DICT = {
         en: {
-            appTitle: '♠ Hearts ♥',
-            appSubtitle: 'Classic 4-Player Card Game · Smart AI & Multiplayer',
+            appTitle: '♠ Card Club ♥',
+            appSubtitle: '7 Classic Card Games · Smart AI & Friends Online',
             tabLogin: 'Login',
             tabRegister: 'Register',
             usernamePlaceholder: 'Username (3-30 chars)',
             passwordPlaceholder: 'Password (6+ chars)',
             orDivider: 'or',
             quickGuest: '⚡ Quick Play as Guest',
-            lobbyTitle: '♠ Hearts Lobby',
+            lobbyTitle: '♠ Card Club Lobby',
             profile: 'Profile',
             logout: 'Logout',
             availableRooms: 'Available Rooms',
@@ -201,18 +201,19 @@
             axisClutch: 'Clutch',
             rulesGuideBtn: '📖 Rules',
             viewModeRules: '📖 View Rules',
-            waitingCountOf: 'Waiting ({count}/{max})'
+            waitingCountOf: 'Waiting ({count}/{max})',
+            scorePrefix: 'Score'
         },
         zh: {
-            appTitle: '♠ 红心大战 ♥',
-            appSubtitle: '经典 4 人纸牌对战 · 智能 AI 补位 & 联机开黑',
+            appTitle: '♠ 牌友卡牌馆 ♥',
+            appSubtitle: '7 款经典纸牌玩法 · 智能 AI 补位 & 好友联机开黑',
             tabLogin: '登录',
             tabRegister: '注册',
             usernamePlaceholder: '用户名 (3-30位字母/数字/下划线)',
             passwordPlaceholder: '密码 (至少6位)',
             orDivider: '或',
             quickGuest: '⚡ 游客快速开始',
-            lobbyTitle: '♠ 红心大战大厅',
+            lobbyTitle: '♠ 牌友卡牌馆',
             profile: '个人资料',
             logout: '退出',
             availableRooms: '公开房间',
@@ -404,7 +405,8 @@
             axisClutch: '稳定',
             rulesGuideBtn: '📖 规则百科',
             viewModeRules: '📖 看玩法规则',
-            waitingCountOf: '等待中 ({count}/{max})'
+            waitingCountOf: '等待中 ({count}/{max})',
+            scorePrefix: '分数'
         }
     };
 

@@ -437,10 +437,11 @@ function updateHandLayoutOverlap() {
     const styles = getComputedStyle(document.documentElement);
     const cardWidth = parseFloat(styles.getPropertyValue('--card-width')) || 70;
     const suitGapTotal = suitTransitions * 8;
-    const availableWidth = Math.max(260, window.innerWidth - 28 - suitGapTotal);
+    const availableWidth = Math.max(260, window.innerWidth - 24 - suitGapTotal);
     const idealVisibleStep = Math.min(cardWidth * 0.56, (availableWidth - cardWidth) / (count - 1));
-    const minStep = Math.max(18, idealVisibleStep);
-    const overlap = Math.min(-6, Math.round(minStep - cardWidth));
+    const stepFloor = count >= 18 ? 13 : (count >= 15 ? 15 : 18);
+    const minStep = Math.max(stepFloor, idealVisibleStep);
+    const overlap = Math.min(-6, Math.floor(minStep - cardWidth));
     document.documentElement.style.setProperty('--card-overlap', `${overlap}px`);
 }
 
@@ -3312,7 +3313,7 @@ function updateGameUI(state) {
     const me = myPlayerIndex !== -1 ? state.players[myPlayerIndex] : null;
     if (me) {
         const rSign = me.roundScore >= 0 ? `+${me.roundScore}` : String(me.roundScore);
-        document.getElementById('my-score').textContent = `Score: ${me.score} (${rSign})`;
+        document.getElementById('my-score').textContent = `${t('scorePrefix')}: ${me.score} (${rSign})`;
         if (me.hasPassed) {
             hasPassedThisRound = true;
         }
