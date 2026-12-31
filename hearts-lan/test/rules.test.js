@@ -637,4 +637,198 @@ describe('Validation & GameRoom', () => {
         assert.ok(fortress.axes.safety > fortress.axes.moon);
         assert.ok(Object.values(fortress.axes).every(v => v >= 15 && v <= 100));
     });
+
+    it('scores Gong Zhu Pig/Sheep/Transformer, exposed selling, All-Hearts, and Grand Slam', () => {
+        const gz = require('../src/games/gongzhu');
+        const allHearts = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']
+            .map(r => ({ suit: 'H', rank: r }));
+
+        // Standard Pig (-100) + Sheep (+100) + Solo C10 (+50)
+        const std = gz.scoreRound([
+            { id: 0, name: 'A', takenCards: [{ suit: 'S', rank: 'Q' }] },
+            { id: 1, name: 'B', takenCards: [{ suit: 'D', rank: 'J' }] },
+            { id: 2, name: 'C', takenCards: [{ suit: 'C', rank: '10' }] },
+            { id: 3, name: 'D', takenCards: [] }
+        ], new Set());
+        assert.equal(std[0].roundScore, -100);
+        assert.equal(std[1].roundScore, 100);
+        assert.equal(std[2].roundScore, 50);
+
+        // Exposed Sheep (+200) + Exposed C10 (×4) = +800!
+        const doubled = gz.scoreRound([
+            { id: 0, name: 'A', takenCards: [{ suit: 'D', rank: 'J' }, { suit: 'C', rank: '10' }] },
+            { id: 1, name: 'B', takenCards: [] },
+            { id: 2, name: 'C', takenCards: [] },
+            { id: 3, name: 'D', takenCards: [] }
+        ], new Set(['DJ', 'C10']));
+        assert.equal(doubled[0].roundScore, 800);
+
+        // All-Hearts (+200, or +400 if HA exposed)
+        const ah = gz.scoreRound([
+            { id: 0, name: 'A', takenCards: allHearts },
+            { id: 1, name: 'B', takenCards: [] },
+            { id: 2, name: 'C', takenCards: [] },
+            { id: 3, name: 'D', takenCards: [] }
+        ], new Set(['HA']));
+        assert.equal(ah[0].roundScore, 400);
+        assert.equal(ah[0].special, 'allHearts');
+
+        // Grand Slam (+1000)
+        const gs = gz.scoreRound([
+            { id: 0, name: 'A', takenCards: [...allHearts, { suit: 'S', rank: 'Q' }, { suit: 'D', rank: 'J' }, { suit: 'C', rank: '10' }] },
+            { id: 1, name: 'B', takenCards: [] },
+            { id: 2, name: 'C', takenCards: [] },
+            { id: 3, name: 'D', takenCards: [] }
+        ], new Set());
+        assert.equal(gs[0].roundScore, 1000);
+        assert.equal(gs[0].special, 'grandSlam');
+    });
+
+    it('enforces Oh Hell Hook Rule, trump winner, and exact-bid scoring', () => {
+        const oh = require('../src/games/ohhell');
+        assert.equal(oh.getForbiddenBid([1, 2], 5, 4), null);
+        assert.equal(oh.getForbiddenBid([1, 2, 1], 5, 4), 1);
+        assert.equal(oh.getForbiddenBid([2, 2, 2], 5, 4), null);
+
+        // Trump 2 beats lead-suit Ace
+        const winner = oh.getTrickWinner([
+            { playerId: 0, card: { suit: 'C', rank: 'A', value: 12 } },
+            { playerId: 1, card: { suit: 'H', rank: '2', value: 0 } },
+            { playerId: 2, card: { suit: 'C', rank: 'K', value: 11 } },
+            { playerId: 3, card: { suit: 'H', rank: '5', value: 3 } }
+        ], 'H');
+        assert.equal(winner, 3);
+
+        const scored = oh.scoreRound([
+            { id: 0, name: 'A', bid: 2, tricksWon: 2 },
+            { id: 1, name: 'B', bid: 0, tricksWon: 0 },
+            { id: 2, name: 'C', bid: 1, tricksWon: 3 },
+            { id: 3, name: 'D', bid: 2, tricksWon: 1 }
+        ]);
+        assert.equal(scored[0].roundScore, 16);
+        assert.equal(scored[1].roundScore, 10);
+        assert.equal(scored[2].roundScore, -6);
+        assert.equal(scored[3].roundScore, -3);
+    });
+
+    it('enforces Spades 2v2 breaking, Nil ±100, and 10-sandbag penalty', () => {
+        const sp = require('../src/games/spades');
+        const cantLeadSpade = sp.validatePlay(
+            [{ suit: 'S', rank: 'A', value: 12 }, { suit: 'D', rank: '5', value: 3 }],
+            { suit: 'S', rank: 'A' },
+            [],
+            false
+        );
+        assert.equal(cantLeadSpade.ok, false);
+
+        // Team 0 (seats 0&2): seat 0 bids Nil (wins 0 -> +100), seat 2 bids 4 (wins 5 -> +40 +1 bag, +9 prior bags = 10 -> -100!)
+        // Team 1 (seats 1&3): bid 4+4=8, win 4+4=8 -> +80
+        const res = sp.scoreRound([
+            { id: 0, name: 'A', bid: 0, tricksWon: 0 },
+            { id: 1, name: 'B', bid: 4, tricksWon: 4 },
+            { id: 2, name: 'C', bid: 4, tricksWon: 5 },
+            { id: 3, name: 'D', bid: 4, tricksWon: 4 }
+        ], [9, 0]);
+        assert.equal(res.teamDeltas[0], 100 + 40 + 1 - 100);
+        assert.equal(res.nextBags[0], 0);
+        assert.equal(res.teamDeltas[1], 80);
+    });
+
+    it('validates Big Two 5-card poker hierarchy, ♦3 lead, and penalty multipliers', () => {
+        const b2 = require('../src/games/bigtwo');
+        const c = (suit, rank) => ({ suit, rank });
+
+        const straight = b2.classifyCombo([c('D', '3'), c('C', '4'), c('H', '5'), c('S', '6'), c('D', '7')]);
+        const flush = b2.classifyCombo([c('H', '3'), c('H', '5'), c('H', '8'), c('H', 'J'), c('H', 'K')]);
+        const fullHouse = b2.classifyCombo([c('S', '7'), c('H', '7'), c('D', '7'), c('C', '4'), c('D', '4')]);
+        const four = b2.classifyCombo([c('S', '9'), c('H', '9'), c('C', '9'), c('D', '9'), c('D', '3')]);
+        const sf = b2.classifyCombo([c('S', '6'), c('S', '7'), c('S', '8'), c('S', '9'), c('S', '10')]);
+
+        assert.equal(straight.type, 'straight');
+        assert.equal(flush.type, 'flush');
+        assert.equal(fullHouse.type, 'fullHouse');
+        assert.equal(four.type, 'fourOfAKind');
+        assert.equal(sf.type, 'straightFlush');
+        assert.equal(b2.canBeat(straight, flush), true);
+        assert.equal(b2.canBeat(flush, fullHouse), true);
+        assert.equal(b2.canBeat(fullHouse, four), true);
+        assert.equal(b2.canBeat(four, sf), true);
+        assert.equal(b2.canBeat(flush, straight), false);
+
+        // Must include ♦3 on opening lead
+        const badOpen = b2.validatePlay([c('D', '3'), c('S', '2')], [c('S', '2')], null, true);
+        assert.equal(badOpen.ok, false);
+        const goodOpen = b2.validatePlay([c('D', '3'), c('S', '2')], [c('D', '3')], null, true);
+        assert.equal(goodOpen.ok, true);
+
+        // Remaining-card penalty multipliers (13 cards -> ×4 = -52)
+        const scored = b2.scoreRound([
+            { id: 0, name: 'W', hand: [] },
+            { id: 1, name: 'L1', hand: new Array(13).fill(c('C', '3')) },
+            { id: 2, name: 'L2', hand: new Array(8).fill(c('C', '4')) },
+            { id: 3, name: 'L3', hand: new Array(3).fill(c('C', '5')) }
+        ], 0);
+        assert.equal(scored[1].roundScore, -52);
+        assert.equal(scored[2].roundScore, -16);
+        assert.equal(scored[3].roundScore, -3);
+        assert.equal(scored[0].roundScore, 71);
+    });
+
+    it('validates Dou Dizhu 54-card deck, Airplanes, Bombs, and Rockets', () => {
+        const ddz = require('../src/games/doudizhu');
+        const deck = ddz.createDdzDeck();
+        assert.equal(deck.length, 54);
+        assert.equal(deck.some(c => c.suit === 'J' && c.rank === 'B'), true);
+        assert.equal(deck.some(c => c.suit === 'J' && c.rank === 'R'), true);
+
+        const c = (suit, rank) => ({ suit, rank });
+        const triple1 = ddz.classifyCombo([c('S', '8'), c('H', '8'), c('C', '8'), c('D', '4')]);
+        const straight = ddz.classifyCombo([c('S', '3'), c('H', '4'), c('C', '5'), c('D', '6'), c('S', '7')]);
+        const airplane = ddz.classifyCombo([
+            c('S', '5'), c('H', '5'), c('C', '5'),
+            c('S', '6'), c('H', '6'), c('C', '6'),
+            c('D', '3'), c('D', '9')
+        ]);
+        const bomb = ddz.classifyCombo([c('S', '4'), c('H', '4'), c('C', '4'), c('D', '4')]);
+        const rocket = ddz.classifyCombo([c('J', 'B'), c('J', 'R')]);
+
+        assert.equal(triple1.type, 'triple1');
+        assert.equal(straight.type, 'straight');
+        assert.equal(airplane.type, 'airplane1');
+        assert.equal(bomb.type, 'bomb');
+        assert.equal(rocket.type, 'rocket');
+        assert.equal(ddz.canBeat(airplane, bomb), true);
+        assert.equal(ddz.canBeat(bomb, rocket), true);
+        assert.equal(ddz.canBeat(rocket, bomb), false);
+    });
+
+    it('validates Cheat 32-card deck, bluff challenge resolution, and card-counting AI', () => {
+        const ch = require('../src/games/cheat');
+        assert.equal(ch.createCheatDeck().length, 32);
+
+        const bluffRes = ch.resolveChallenge({
+            playerId: 0,
+            claimRank: 'K',
+            cards: [{ suit: 'S', rank: 'K' }, { suit: 'H', rank: '7' }]
+        });
+        assert.equal(bluffRes.isBluff, true);
+
+        const truthRes = ch.resolveChallenge({
+            playerId: 0,
+            claimRank: 'K',
+            cards: [{ suit: 'S', rank: 'K' }, { suit: 'H', rank: 'K' }]
+        });
+        assert.equal(truthRes.isBluff, false);
+
+        // Mathematical proof of bluff: AI holds 3 Aces and opponent claims 2 Aces (3+2 > 4) -> MUST challenge!
+        const aiMove = ch.chooseAiMove(
+            [{ suit: 'S', rank: 'A' }, { suit: 'H', rank: 'A' }, { suit: 'C', rank: 'A' }],
+            {
+                activeClaimRank: 'A',
+                lastPlay: { playerId: 1, claimRank: 'A', cards: [{ suit: 'D', rank: '7' }, { suit: 'D', rank: '8' }] },
+                pendingWinSeat: null
+            }
+        );
+        assert.equal(aiMove.action, 'challenge');
+    });
 });

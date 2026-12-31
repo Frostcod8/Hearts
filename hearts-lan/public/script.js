@@ -246,16 +246,42 @@ if (window.HeartsI18n) {
     window.HeartsI18n.applyToDom();
 }
 
+const lobbyRulesBtn = document.getElementById('lobby-rules-btn');
+const inGameRulesBtn = document.getElementById('in-game-rules-btn');
+if (lobbyRulesBtn) {
+    lobbyRulesBtn.addEventListener('click', () => {
+        if (window.HeartsRulesGuide) {
+            const target = window.HeartsMultiGame ? window.HeartsMultiGame.getSelectedGameType() : 'hearts';
+            window.HeartsRulesGuide.open(target);
+        }
+    });
+}
+if (inGameRulesBtn) {
+    inGameRulesBtn.addEventListener('click', () => {
+        if (window.HeartsRulesGuide) {
+            const target = latestGameState?.gameType || currentRoomState?.gameType || 'hearts';
+            window.HeartsRulesGuide.open(target);
+        }
+    });
+}
+
 langToggleBtns.forEach(btn => {
     btn.addEventListener('click', () => {
         if (!window.HeartsI18n) return;
         window.HeartsI18n.toggleLang();
         authBtn.textContent = isLoginMode ? t('tabLogin') : t('tabRegister');
+        if (window.HeartsMultiGame) {
+            window.HeartsMultiGame.syncLobbyOptionsForGame(window.HeartsMultiGame.getSelectedGameType());
+        }
         renderRoomList(latestRoomsList);
         renderActiveLeaderboardTab();
         syncHapticsUI();
         if (currentRoomState) renderRoomUI(currentRoomState);
         if (latestGameState) updateGameUI(latestGameState);
+        const rulesModal = document.getElementById('rules-guide-modal');
+        if (rulesModal && !rulesModal.classList.contains('hidden') && window.HeartsRulesGuide) {
+            window.HeartsRulesGuide.render();
+        }
     });
 });
 
@@ -355,13 +381,24 @@ function getUsernameFromToken() {
     return null;
 }
 
+function getMaxPlayers() {
+    return latestGameState?.maxPlayers || currentRoomState?.maxPlayers || 4;
+}
+
 function getBaseSeatIndex() {
-    return myPlayerIndex === -1 ? spectatorPerspective : myPlayerIndex;
+    const maxP = getMaxPlayers();
+    return myPlayerIndex === -1 ? (spectatorPerspective % maxP) : myPlayerIndex;
 }
 
 function getPositionId(seatIndex) {
+    const maxP = getMaxPlayers();
     const base = getBaseSeatIndex();
-    const relativeIndex = (seatIndex - base + 4) % 4;
+    const relativeIndex = (seatIndex - base + maxP) % maxP;
+    if (maxP === 3) {
+        if (relativeIndex === 0) return 'player-me';
+        if (relativeIndex === 1) return 'player-right';
+        return 'player-left';
+    }
     if (relativeIndex === 0) return 'player-me';
     if (relativeIndex === 1) return 'player-left';
     if (relativeIndex === 2) return 'player-top';
@@ -419,18 +456,27 @@ window.addEventListener('resize', () => {
 });
 
 function isMyTurnNow() {
-    return Boolean(
-        latestGameState &&
-        !latestGameState.paused &&
-        currentPhase === 'playing' &&
-        myPlayerIndex !== -1 &&
-        latestGameState.currentTurn === myPlayerIndex &&
-        latestGameState.currentTrick.length < 4
-    );
+    if (!latestGameState || latestGameState.paused || currentPhase !== 'playing' || myPlayerIndex === -1) {
+        return false;
+    }
+    if (latestGameState.currentTurn !== myPlayerIndex) return false;
+    const gt = latestGameState.gameType || 'hearts';
+    if (gt === 'bigtwo' || gt === 'doudizhu' || gt === 'cheat') return true;
+    return (latestGameState.currentTrick || []).length < 4;
 }
 
 function evaluateCardLegality(card) {
-    if (!window.HeartsRules || !latestGameState) {
+    if (!latestGameState) {
+        return { ok: true };
+    }
+    const gt = latestGameState.gameType || 'hearts';
+    if (gt !== 'hearts') {
+        if (window.HeartsMultiGame) {
+            return window.HeartsMultiGame.evaluateSingleCardLegality(gt, card, myHandData, latestGameState);
+        }
+        return { ok: true };
+    }
+    if (!window.HeartsRules) {
         return { ok: true };
     }
     return window.HeartsRules.validatePlayCard({
@@ -572,6 +618,8 @@ function resetLocalGameUI() {
         rivalryBannerTimer = null;
     }
     if (feltInlayEl) feltInlayEl.classList.remove('moon-threat-active');
+    if (tableEl) tableEl.classList.remove('seats-3');
+    if (window.HeartsMultiGame) window.HeartsMultiGame.reset();
     if (danmakuLane) danmakuLane.innerHTML = '';
     latestMatchSummary = null;
     latestShareCardDataUrl = null;
@@ -1176,13 +1224,31 @@ socket.on('gameState', (state) => {
 });
 
 socket.on('yourHand', (hand) => {
-    const isFreshDeal = Array.isArray(hand) && hand.length === 13 && myHandData.length < 13;
-    myHandData = hand;
+    const prevLen = myHandData.length;
+    const isFreshDeal = Array.isArray(hand) && hand.length >= 8 && prevLen === 0;
+    myHandData = hand || [];
     if (isFreshDeal) {
         shouldAnimateDeal = true;
     }
+    if (latestGameState && latestGameState.gameType && latestGameState.gameType !== 'hearts') {
+        selectedCards = selectedCards.filter(sc =>
+            myHandData.some(hc => hc.suit === sc.suit && hc.rank === sc.rank)
+        );
+    }
     clearArmedCard();
     renderHand();
+});
+
+socket.on('modePrompt', (prompt) => {
+    if (window.HeartsMultiGame) window.HeartsMultiGame.handleModePrompt(prompt);
+});
+
+socket.on('modeEvent', (ev) => {
+    if (window.HeartsMultiGame) window.HeartsMultiGame.handleModeEvent(ev);
+});
+
+socket.on('modeHint', (hint) => {
+    if (window.HeartsMultiGame) window.HeartsMultiGame.handleModeHint(hint);
 });
 
 socket.on('passAccepted', () => {
@@ -1693,11 +1759,15 @@ socket.on('updateStats', (stats) => {
 
 // --- Lobby Controls ---
 function readSelectedRoomOptions() {
+    const gameType = window.HeartsMultiGame ? window.HeartsMultiGame.getSelectedGameType() : 'hearts';
     const rawTarget = Number(ruleTargetScoreEl?.value);
-    const targetScore = [1, 30, 50, 100].includes(rawTarget) ? rawTarget : 100;
+    const targetScore = gameType === 'hearts'
+        ? ([1, 30, 50, 100].includes(rawTarget) ? rawTarget : 100)
+        : (Number.isFinite(rawTarget) && rawTarget > 0 ? rawTarget : undefined);
     const rawSeries = Number(ruleSeriesLengthEl?.value);
     const seriesLength = [1, 3, 5].includes(rawSeries) ? rawSeries : 1;
     return {
+        gameType,
         targetScore,
         seriesLength,
         aiDifficulty: ruleAiDifficultyEl?.value === 'casual' ? 'casual' : 'expert',
@@ -1723,6 +1793,7 @@ quickAiBtn.addEventListener('click', () => {
     setButtonLoading(quickAiBtn, true);
     socket.emit('createRoom', {
         name: `${activeName} vs AI`,
+        gameType: opts.gameType,
         targetScore: opts.targetScore,
         seriesLength: opts.seriesLength,
         aiDifficulty: opts.aiDifficulty,
@@ -1766,24 +1837,31 @@ function renderRoomList(rooms) {
     rooms.forEach(room => {
         const li = document.createElement('li');
         const info = document.createElement('span');
-        const parts = [`${room.playerCount}/4`];
+        const gt = room.gameType || 'hearts';
+        const maxP = room.maxPlayers || 4;
+        const modeTag = window.HeartsMultiGame ? window.HeartsMultiGame.getGameBadgeText(gt) : '♥';
+        const parts = [modeTag, `${room.playerCount}/${maxP}`];
         if (room.botCount > 0) parts.push(`${room.botCount} AI`);
-        if (room.rules?.targetScore === 1) parts.push('⚡1R');
-        else if (room.rules?.targetScore === 30) parts.push('30pts');
-        else if (room.rules?.targetScore === 50) parts.push('50pts');
-        if (room.rules?.seriesLength > 1) parts.push(`🏆BO${room.rules.seriesLength}`);
-        if (room.rules?.jackOfDiamonds) parts.push('♦J -10');
-        if (room.rules?.exactReset) parts.push('💯');
-        if (room.rules?.allowDouble) parts.push('🔥×2');
-        if (room.rules?.secretBounty) parts.push('🎯');
-        if (room.rules?.chaosMode) parts.push('🎲');
-        if (room.rules?.teamMode) parts.push('🤝2v2');
+        if (gt === 'hearts') {
+            if (room.rules?.targetScore === 1) parts.push('⚡1R');
+            else if (room.rules?.targetScore === 30) parts.push('30pts');
+            else if (room.rules?.targetScore === 50) parts.push('50pts');
+            if (room.rules?.seriesLength > 1) parts.push(`🏆BO${room.rules.seriesLength}`);
+            if (room.rules?.jackOfDiamonds) parts.push('♦J -10');
+            if (room.rules?.exactReset) parts.push('💯');
+            if (room.rules?.allowDouble) parts.push('🔥×2');
+            if (room.rules?.secretBounty) parts.push('🎯');
+            if (room.rules?.chaosMode) parts.push('🎲');
+            if (room.rules?.teamMode) parts.push('🤝2v2');
+        } else if (room.rules?.targetScore) {
+            parts.push(gt === 'spades' ? `${room.rules.targetScore}pts` : `${room.rules.targetScore}R`);
+        }
         const lockIcon = room.hasPassword ? '🔒 ' : '';
         info.textContent = `${lockIcon}${room.name} (${parts.join(' · ')}) - ${room.status}`;
 
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.textContent = room.status === 'playing' && room.playerCount >= 4 ? t('watch') : t('join');
+        btn.textContent = room.status === 'playing' && room.playerCount >= maxP ? t('watch') : t('join');
         btn.addEventListener('click', () => socket.emit('joinRoom', room.id));
 
         li.appendChild(info);
@@ -1881,7 +1959,7 @@ pauseBtn.addEventListener('click', handleTogglePauseClick);
 resumeGameBtn.addEventListener('click', handleTogglePauseClick);
 
 switchViewBtn.addEventListener('click', () => {
-    spectatorPerspective = (spectatorPerspective + 1) % 4;
+    spectatorPerspective = (spectatorPerspective + 1) % getMaxPlayers();
     if (latestGameState) {
         updateGameUI(latestGameState);
     } else if (currentRoomState) {
@@ -2659,21 +2737,37 @@ startGameBtn.addEventListener('click', () => {
 function renderRuleBadges(room) {
     waitingRoomRulesEl.innerHTML = '';
     if (!room || !room.rules) return;
-    const targetTag = room.rules.targetScore === 1
-        ? t('targetBlitz1')
-        : `${t('targetScoreLabel')}: ${room.rules.targetScore}`;
-    const tags = [
-        targetTag,
-        `${t('aiLevelLabel')}: ${room.rules.aiDifficulty === 'casual' ? t('aiCasual') : t('aiExpert')}`
-    ];
-    if (room.rules.seriesLength > 1) {
-        tags.push(room.rules.seriesLength === 5 ? t('seriesBo5') : t('seriesBo3'));
+    const gt = room.gameType || 'hearts';
+    const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
+    const tags = [];
+
+    if (window.HeartsMultiGame) {
+        tags.push(window.HeartsMultiGame.getGameBadgeText(gt));
     }
-    if (room.rules.jackOfDiamonds) tags.push('♦J -10');
-    if (room.rules.exactReset) tags.push(t('exactResetLabel'));
-    if (room.rules.allowDouble) tags.push(t('allowDoubleLabel'));
-    if (room.rules.secretBounty) tags.push(t('secretBountyLabel'));
-    if (room.rules.chaosMode) tags.push(t('chaosModeLabel'));
+
+    if (gt === 'hearts') {
+        const targetTag = room.rules.targetScore === 1
+            ? t('targetBlitz1')
+            : `${t('targetScoreLabel')}: ${room.rules.targetScore}`;
+        tags.push(targetTag);
+    } else if (gt === 'spades') {
+        tags.push(room.rules.targetScore === 1 ? t('targetBlitz1') : `${t('targetScoreLabel')}: ${room.rules.targetScore}`);
+    } else {
+        tags.push(isZh ? `${room.rules.targetScore} 局赛制` : `${room.rules.targetScore} Rounds`);
+    }
+
+    tags.push(`${t('aiLevelLabel')}: ${room.rules.aiDifficulty === 'casual' ? t('aiCasual') : t('aiExpert')}`);
+
+    if (gt === 'hearts') {
+        if (room.rules.seriesLength > 1) {
+            tags.push(room.rules.seriesLength === 5 ? t('seriesBo5') : t('seriesBo3'));
+        }
+        if (room.rules.jackOfDiamonds) tags.push('♦J -10');
+        if (room.rules.exactReset) tags.push(t('exactResetLabel'));
+        if (room.rules.allowDouble) tags.push(t('allowDoubleLabel'));
+        if (room.rules.secretBounty) tags.push(t('secretBountyLabel'));
+        if (room.rules.chaosMode) tags.push(t('chaosModeLabel'));
+    }
     if (room.rules.teamMode) tags.push(t('teamModeLabel'));
     if (room.hasPassword) tags.push('🔒');
     if (room.isPrivate) tags.push(t('privateRoomLabel'));
@@ -2692,6 +2786,9 @@ function renderRoomUI(room) {
     const mySeat = room.players.findIndex(p => p && p.username === activeUsername);
     myPlayerIndex = mySeat;
 
+    const maxP = room.maxPlayers || room.players.length || 4;
+    if (tableEl) tableEl.classList.toggle('seats-3', maxP === 3);
+
     const isSpectator = mySeat === -1;
     spectatorBadge.classList.toggle('hidden', !isSpectator);
     switchViewBtn.classList.toggle('hidden', !isSpectator);
@@ -2700,19 +2797,22 @@ function renderRoomUI(room) {
 
     const isHost = room.hostId === activeUsername;
     const seatedCount = room.players.filter(p => p !== null).length;
-    const isFull = seatedCount === 4;
+    const isFull = seatedCount === maxP;
+    const gt = room.gameType || 'hearts';
+    const modeTag = window.HeartsMultiGame ? `${window.HeartsMultiGame.getGameBadgeText(gt)} ` : '';
 
     if (room.status === 'waiting') {
         botControlsBar.classList.remove('hidden');
-        waitingRoomTitle.textContent = `${room.name} (${seatedCount}/4)`;
+        waitingRoomTitle.textContent = `${modeTag}${room.name} (${seatedCount}/${maxP})`;
         renderRuleBadges(room);
-        gamePhaseEl.textContent = t('waitingCount', { count: seatedCount });
+        gamePhaseEl.textContent = t('waitingCountOf', { count: seatedCount, max: maxP });
         turnBannerEl.classList.add('hidden');
         pauseBtn.classList.add('hidden');
         pauseBtn.classList.remove('active');
         pauseOverlay.classList.add('hidden');
         if (flagPickerBar) flagPickerBar.classList.add('hidden');
         if (spectatorGuessCard) spectatorGuessCard.classList.add('hidden');
+        if (editRulesBtn) editRulesBtn.classList.toggle('hidden', gt !== 'hearts');
         stopTurnTimerLoop();
 
         if (isHost) {
@@ -2735,6 +2835,9 @@ function renderRoomUI(room) {
 function renderSeats(players, gameState, roomInfo) {
     const activeUsername = getUsernameFromToken();
     const isZh = window.HeartsI18n && window.HeartsI18n.getLang() === 'zh';
+    const maxP = gameState?.maxPlayers || roomInfo?.maxPlayers || players.length || 4;
+    if (tableEl) tableEl.classList.toggle('seats-3', maxP === 3);
+
     const isPlayingNow = Boolean(gameState && gameState.gamePhase && gameState.gamePhase !== 'waiting');
     const isWaitingRoom = Boolean(!isPlayingNow && roomInfo && roomInfo.status === 'waiting');
     const isTeamMode = Boolean((gameState?.rules || roomInfo?.rules)?.teamMode);
@@ -2763,6 +2866,8 @@ function renderSeats(players, gameState, roomInfo) {
 
         const existingFlagPill = el.querySelector('.seat-flag-pill');
         if (existingFlagPill) existingFlagPill.remove();
+        const existingModeBadge = el.querySelector('.seat-mode-badge');
+        if (existingModeBadge) existingModeBadge.remove();
 
         if (!p) {
             img.src = DEFAULT_AVATAR;
@@ -2849,6 +2954,17 @@ function renderSeats(players, gameState, roomInfo) {
             if (hostParent) hostParent.appendChild(flagEl);
         }
 
+        if (isPlayingNow && window.HeartsMultiGame) {
+            const modeBadge = window.HeartsMultiGame.getSeatExtraBadge(gameState, p);
+            if (modeBadge) {
+                const badgeEl = document.createElement('div');
+                badgeEl.className = `seat-mode-badge ${modeBadge.cls}`;
+                badgeEl.textContent = modeBadge.text;
+                const hostParent = avatarContainer || el.querySelector('.me-meta');
+                if (hostParent) hostParent.appendChild(badgeEl);
+            }
+        }
+
         if (kickBtn) {
             if (canHostKick && p.username !== activeUsername) {
                 kickBtn.textContent = `✕ ${t('kickConfirm')}`;
@@ -2864,7 +2980,9 @@ function renderSeats(players, gameState, roomInfo) {
         }
 
         if (gameState) {
-            if (index === gameState.currentTurn && gameState.gamePhase === 'playing') {
+            const isTurnActive = index === gameState.currentTurn &&
+                (gameState.gamePhase === 'playing' || gameState.gamePhase === 'bidding');
+            if (isTurnActive) {
                 el.classList.add('active-turn');
             } else {
                 el.classList.remove('active-turn');
@@ -3021,6 +3139,22 @@ function updateTurnBanner(state) {
         turnBannerEl.classList.add('paused-banner');
         return;
     }
+
+    if (state.gameType && state.gameType !== 'hearts' && window.HeartsMultiGame) {
+        const custom = window.HeartsMultiGame.updateTurnBannerText(state, myPlayerIndex);
+        if (custom) {
+            turnBannerEl.textContent = custom.text;
+            if (custom.isMyTurn) {
+                turnBannerEl.classList.add('my-turn');
+                if (!wasMyTurn && window.HeartsSound) window.HeartsSound.playYourTurn();
+                wasMyTurn = true;
+            } else {
+                wasMyTurn = false;
+            }
+            return;
+        }
+    }
+
     if (state.gamePhase === 'doubling') {
         turnBannerEl.textContent = t('doublingPhaseBanner');
         return;
@@ -3068,6 +3202,8 @@ function updateTurnBanner(state) {
 
 function updateGameUI(state) {
     const previousPhase = currentPhase;
+    const gt = state.gameType || 'hearts';
+    const isHearts = gt === 'hearts';
     currentPhase = state.gamePhase;
     passDirection = state.passDirection;
 
@@ -3075,6 +3211,7 @@ function updateGameUI(state) {
         lastObservedRound = state.roundNumber;
         mySpectatorGuessSeat = null;
         if (dismissedFlagRound !== state.roundNumber) dismissedFlagRound = -1;
+        if (!isHearts) selectedCards = [];
     }
 
     botControlsBar.classList.add('hidden');
@@ -3085,9 +3222,15 @@ function updateGameUI(state) {
         doublePromptCardEl.classList.add('hidden');
         pendingDoubleCard = null;
     }
-    renderVariantStatusBar(state);
-    renderFlagPickerBar(state);
-    renderSpectatorGuessWidget(state);
+    if (isHearts) {
+        renderVariantStatusBar(state);
+        renderFlagPickerBar(state);
+        renderSpectatorGuessWidget(state);
+    } else {
+        if (variantStatusBarEl) { variantStatusBarEl.classList.add('hidden'); variantStatusBarEl.innerHTML = ''; }
+        if (flagPickerBar) flagPickerBar.classList.add('hidden');
+        if (spectatorGuessCard) spectatorGuessCard.classList.add('hidden');
+    }
 
     const canShowPauseBtn = myPlayerIndex !== -1 && state.gamePhase !== 'waiting' && state.gamePhase !== 'finished';
     pauseBtn.classList.toggle('hidden', !canShowPauseBtn);
@@ -3097,7 +3240,7 @@ function updateGameUI(state) {
     }
 
     if (moonThreatBanner && feltInlayEl) {
-        const threat = state.moonThreat && state.gamePhase === 'playing' ? state.moonThreat : null;
+        const threat = isHearts && state.moonThreat && state.gamePhase === 'playing' ? state.moonThreat : null;
         feltInlayEl.classList.toggle('moon-threat-active', Boolean(threat));
         moonThreatBanner.classList.toggle('hidden', !threat);
         if (threat) {
@@ -3118,14 +3261,20 @@ function updateGameUI(state) {
     }
     if (previousPhase !== currentPhase || state.paused) {
         clearArmedCard();
+        if (!isHearts && currentPhase !== 'playing') {
+            selectedCards = [];
+        }
     }
 
-    gamePhaseEl.textContent = t('roundLabel', { n: state.roundNumber + 1 });
-    passDirectionEl.textContent = getPassDirectionLabel(state.passDirection, Boolean(state.rules?.teamMode));
-    heartsBrokenBadge.classList.toggle('hidden', !state.heartsBroken);
+    const modeBadgePrefix = !isHearts && window.HeartsMultiGame
+        ? `${window.HeartsMultiGame.getGameBadgeText(gt)} · `
+        : '';
+    gamePhaseEl.textContent = `${modeBadgePrefix}${t('roundLabel', { n: state.roundNumber + 1 })}`;
+    passDirectionEl.textContent = isHearts ? getPassDirectionLabel(state.passDirection, Boolean(state.rules?.teamMode)) : '';
+    heartsBrokenBadge.classList.toggle('hidden', !isHearts || !state.heartsBroken);
 
     passArrowEl.className = '';
-    if (state.gamePhase === 'passing') {
+    if (isHearts && state.gamePhase === 'passing') {
         if (state.passDirection === 0) passArrowEl.classList.add('rotate-left');
         else if (state.passDirection === 1) passArrowEl.classList.add('rotate-right');
         else if (state.passDirection === 2) passArrowEl.classList.add('rotate-across');
@@ -3176,18 +3325,22 @@ function updateGameUI(state) {
     }
 
     updateTurnBanner(state);
-    renderTrick(state.currentTrick);
+    renderTrick(state.currentTrick || []);
 
-    if (currentPhase === 'passing' && myPlayerIndex !== -1 && !hasPassedThisRound) {
+    if (isHearts && currentPhase === 'passing' && myPlayerIndex !== -1 && !hasPassedThisRound) {
         passBtn.classList.remove('hidden');
         passBtn.textContent = t('passBtnText', { count: selectedCards.length });
         passBtn.disabled = Boolean(state.paused) || selectedCards.length !== 3;
     } else {
         passBtn.classList.add('hidden');
-        if (currentPhase !== 'passing') {
+        if (isHearts && currentPhase !== 'passing') {
             selectedCards = [];
             hasPassedThisRound = false;
         }
+    }
+
+    if (window.HeartsMultiGame) {
+        window.HeartsMultiGame.onGameState(state);
     }
 }
 
@@ -3235,12 +3388,17 @@ function renderTrick(trick) {
 
 function createCardElement(card) {
     const el = document.createElement('div');
-    const isRed = card.suit === 'H' || card.suit === 'D';
-    const isCourt = card.rank === 'J' || card.rank === 'Q' || card.rank === 'K';
+    const isJoker = card.suit === 'J';
+    const isRedJoker = isJoker && card.rank === 'R';
+    const isRed = card.suit === 'H' || card.suit === 'D' || isRedJoker;
+    const isCourt = card.rank === 'J' || card.rank === 'Q' || card.rank === 'K' || isJoker;
     const isAce = card.rank === 'A';
     const isJdBonus = Boolean(card.suit === 'D' && card.rank === 'J' && latestGameState?.rules?.jackOfDiamonds);
 
     el.className = `card ${isRed ? 'red' : 'black'}`;
+    if (isJoker) {
+        el.classList.add(isRedJoker ? 'joker-red' : 'joker-black');
+    }
     if (isCourt) el.classList.add('card-court');
     if (isAce) el.classList.add('card-ace');
     if (card.suit === 'S' && card.rank === 'Q') {
@@ -3251,16 +3409,17 @@ function createCardElement(card) {
 
     const suitSymbol = getSuitSymbol(card.suit);
     const pipHtml = window.HeartsCardArt ? window.HeartsCardArt.suitPipSvg(card.suit, 'corner-pip') : suitSymbol;
+    const displayRank = isJoker ? (isRedJoker ? '大王' : '小王') : card.rank;
 
     const topCorner = document.createElement('div');
     topCorner.className = 'corner-top';
-    topCorner.innerHTML = `<span class="corner-rank">${card.rank}</span>${pipHtml}`;
+    topCorner.innerHTML = `<span class="corner-rank">${displayRank}</span>${pipHtml}`;
 
     const stage = document.createElement('div');
     stage.className = 'card-art-stage';
     if (window.HeartsCardArt) {
         stage.innerHTML = window.HeartsCardArt.getCardFaceSvg(card, { jackOfDiamonds: isJdBonus });
-        if (!isCourt && !isAce) {
+        if (!isCourt && !isAce && !isJoker) {
             const mobilePip = document.createElement('span');
             mobilePip.className = 'mobile-center-pip';
             mobilePip.innerHTML = window.HeartsCardArt.suitPipSvg(card.suit, 'mobile-pip-svg');
@@ -3275,7 +3434,7 @@ function createCardElement(card) {
 
     const bottomCorner = document.createElement('div');
     bottomCorner.className = 'corner-bottom';
-    bottomCorner.innerHTML = `<span class="corner-rank">${card.rank}</span>${pipHtml}`;
+    bottomCorner.innerHTML = `<span class="corner-rank">${displayRank}</span>${pipHtml}`;
 
     el.appendChild(topCorner);
     el.appendChild(stage);
@@ -3289,6 +3448,7 @@ function getSuitSymbol(suit) {
         case 'D': return '♦';
         case 'S': return '♠';
         case 'C': return '♣';
+        case 'J': return '★';
         default: return '';
     }
 }
@@ -3312,10 +3472,32 @@ function toggleSelection(card, el) {
     passBtn.disabled = selectedCards.length !== 3;
 }
 
+function toggleMultiGameSelection(card, el, gameType) {
+    const index = selectedCards.findIndex(c => c.suit === card.suit && c.rank === card.rank);
+    if (index === -1) {
+        if (gameType === 'cheat' && selectedCards.length >= 4) {
+            showToast('At most 4 cards per play in Cheat', 'warning');
+            return;
+        }
+        selectedCards.push(card);
+        el.classList.add('selected');
+        if (window.HeartsSound) window.HeartsSound.playSelect();
+    } else {
+        selectedCards.splice(index, 1);
+        el.classList.remove('selected');
+        if (window.HeartsSound) window.HeartsSound.playSelect();
+    }
+    if (window.HeartsMultiGame && latestGameState) {
+        window.HeartsMultiGame.onHandSelectionChanged(latestGameState);
+    }
+}
+
 function renderHand() {
     updateHandLayoutOverlap();
     myHandEl.innerHTML = '';
 
+    const gt = latestGameState?.gameType || 'hearts';
+    const isMultiSelect = Boolean(window.HeartsMultiGame && window.HeartsMultiGame.isMultiSelectMode(gt));
     const myTurn = isMyTurnNow();
     if (!myTurn && armedCardKey) {
         clearArmedCard();
@@ -3328,7 +3510,7 @@ function renderHand() {
         const cardEl = createCardElement(card);
         const key = cardKey(card);
 
-        if (idx > 0 && card.suit !== myHandData[idx - 1].suit) {
+        if (idx > 0 && !isMultiSelect && card.suit !== myHandData[idx - 1].suit) {
             cardEl.classList.add('suit-gap');
         }
 
@@ -3346,21 +3528,23 @@ function renderHand() {
         }
 
         const isPaused = Boolean(latestGameState && latestGameState.paused);
+        const isSelected = selectedCards.some(c => c.suit === card.suit && c.rank === card.rank);
 
         if (isPaused) {
             cardEl.classList.add('card-locked');
-            if (currentPhase === 'passing' && selectedCards.some(c => c.suit === card.suit && c.rank === card.rank)) {
-                cardEl.classList.add('selected');
-            }
-        } else if (currentPhase === 'passing') {
+            if (isSelected) cardEl.classList.add('selected');
+        } else if (gt === 'hearts' && currentPhase === 'passing') {
             if (hasPassedThisRound) {
                 cardEl.classList.add('card-locked');
             } else {
                 cardEl.classList.add('card-selectable');
             }
-            if (selectedCards.some(c => c.suit === card.suit && c.rank === card.rank)) {
-                cardEl.classList.add('selected');
+            if (isSelected) cardEl.classList.add('selected');
+        } else if (isMultiSelect && currentPhase === 'playing') {
+            if (myTurn) {
+                cardEl.classList.add('card-selectable');
             }
+            if (isSelected) cardEl.classList.add('selected');
         } else if (myTurn) {
             const check = evaluateCardLegality(card);
             if (check.ok) {
@@ -3380,8 +3564,13 @@ function renderHand() {
                 return;
             }
 
-            if (currentPhase === 'passing') {
+            if (gt === 'hearts' && currentPhase === 'passing') {
                 toggleSelection(card, cardEl);
+                return;
+            }
+
+            if (isMultiSelect && currentPhase === 'playing') {
+                toggleMultiGameSelection(card, cardEl, gt);
                 return;
             }
 
@@ -3475,5 +3664,20 @@ function animatePass() {
         setTimeout(() => {
             clone.remove();
         }, 600);
+    });
+}
+
+if (window.HeartsMultiGame) {
+    window.HeartsMultiGame.init({
+        socket,
+        createCardElement,
+        getSelectedCards: () => selectedCards,
+        setSelectedCards: (next) => { selectedCards = Array.isArray(next) ? next : []; },
+        renderHand,
+        showToast,
+        triggerTableShake,
+        getMyHand: () => myHandData,
+        getMyPlayerIndex: () => myPlayerIndex,
+        getLatestGameState: () => latestGameState
     });
 }

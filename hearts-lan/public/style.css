@@ -3753,6 +3753,791 @@ button:disabled {
     }
 }
 
+/* ============================================================
+   Multi-Game Card Parlor (7 Games) & Interactive Rules Guide
+   ============================================================ */
+.rules-guide-trigger {
+    background: linear-gradient(135deg, rgba(244, 206, 106, 0.22), rgba(212, 162, 52, 0.14)) !important;
+    border: 1px solid rgba(244, 206, 106, 0.52) !important;
+    color: #ffe8a3 !important;
+    font-weight: 700 !important;
+}
 
+.rules-guide-trigger:hover {
+    background: linear-gradient(135deg, rgba(244, 206, 106, 0.34), rgba(212, 162, 52, 0.24)) !important;
+}
 
+/* Lobby 7-Game Mode Picker */
+.game-mode-picker-wrap {
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
 
+.game-mode-selector {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.game-mode-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.game-mode-pill:hover {
+    background: rgba(255, 255, 255, 0.12);
+    transform: translateY(-1px);
+}
+
+.game-mode-pill.active {
+    background: linear-gradient(135deg, rgba(244, 206, 106, 0.28), rgba(217, 119, 6, 0.22));
+    border-color: rgba(253, 224, 71, 0.78);
+    color: #fff8dc;
+    box-shadow: 0 4px 14px rgba(217, 119, 6, 0.24);
+}
+
+.mode-pill-seats {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.34);
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.game-mode-pill.active .mode-pill-seats {
+    background: rgba(253, 224, 71, 0.24);
+    color: #fef08a;
+}
+
+.game-mode-meta-row {
+    margin-top: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.game-mode-tagline {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.78);
+    line-height: 1.4;
+}
+
+.mode-rule-link {
+    flex-shrink: 0;
+    font-size: 12px !important;
+    padding: 4px 9px !important;
+    color: #fde68a !important;
+    border: 1px solid rgba(253, 224, 71, 0.35) !important;
+    border-radius: 8px !important;
+}
+
+/* 7-Game Rules Encyclopedia Modal */
+.rules-guide-modal-card {
+    max-width: 720px !important;
+    width: min(94vw, 720px);
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    padding: 18px 20px !important;
+}
+
+.rules-guide-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.rules-guide-header h2 {
+    margin: 0 !important;
+    font-size: 18px !important;
+    text-align: left !important;
+}
+
+.rules-close-x {
+    padding: 4px 10px !important;
+    font-size: 16px !important;
+}
+
+.rules-guide-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.rules-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.rules-tab-btn.active {
+    background: linear-gradient(135deg, rgba(244, 206, 106, 0.3), rgba(217, 119, 6, 0.24));
+    border-color: rgba(253, 224, 71, 0.78);
+    color: #fffbeb;
+}
+
+.rules-guide-body {
+    overflow-y: auto;
+    flex: 1 1 auto;
+    padding-right: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.rules-hero {
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.56));
+    border: 1px solid rgba(244, 206, 106, 0.32);
+}
+
+.rules-hero-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.rules-hero-icon {
+    font-size: 22px;
+}
+
+.rules-hero-title h3 {
+    margin: 0;
+    font-size: 17px;
+    color: #fef3c7;
+}
+
+.rules-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.rules-tag {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(244, 206, 106, 0.16);
+    border: 1px solid rgba(244, 206, 106, 0.4);
+    color: #fde68a;
+}
+
+.rules-summary {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: rgba(248, 250, 252, 0.92);
+}
+
+.rules-section {
+    padding: 11px 13px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.rules-section h4 {
+    margin: 0 0 8px;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #f4ce6a;
+}
+
+.rules-steps {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12.8px;
+    line-height: 1.55;
+    color: rgba(241, 245, 249, 0.92);
+}
+
+.rules-score-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.rules-score-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.rules-score-key {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #fde68a;
+}
+
+.rules-score-val {
+    font-size: 12.3px;
+    line-height: 1.45;
+    color: rgba(241, 245, 249, 0.9);
+}
+
+.rules-tips-box {
+    background: rgba(14, 116, 144, 0.14);
+    border-color: rgba(56, 189, 248, 0.32);
+}
+
+.rules-tips {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #e0f2fe;
+}
+
+.rules-guide-footer {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* 3-Seat Dou Dizhu Triangular Layout */
+.table.seats-3 #player-top {
+    display: none !important;
+}
+
+.table.seats-3 #player-left {
+    top: 36%;
+}
+
+.table.seats-3 #player-right {
+    top: 36%;
+}
+
+/* Multi-Game Top HUD (Inside Unified #table-hud-stack) */
+.multi-mode-hud {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    pointer-events: none;
+}
+
+.multi-hud-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+    background: rgba(15, 23, 42, 0.86);
+    border: 1px solid rgba(244, 206, 106, 0.48);
+    color: #fef3c7;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    white-space: nowrap;
+}
+
+.multi-hud-pill.pill-hot {
+    background: linear-gradient(135deg, rgba(185, 28, 28, 0.92), rgba(217, 119, 6, 0.9));
+    border-color: #fde047;
+    color: #fffbeb;
+}
+
+.multi-hud-pill.pill-red {
+    background: rgba(127, 29, 29, 0.9);
+    border-color: #fca5a5;
+    color: #fee2e2;
+}
+
+.multi-hud-pill.pill-accent {
+    background: rgba(15, 23, 42, 0.9);
+    border-color: rgba(96, 165, 250, 0.55);
+    color: #dbeafe;
+}
+
+.multi-hud-pill.pill-gold {
+    background: linear-gradient(135deg, rgba(146, 64, 14, 0.92), rgba(180, 83, 9, 0.9));
+    border-color: #facc15;
+    color: #fef9c3;
+}
+
+.multi-hud-pill.pill-muted {
+    background: rgba(30, 41, 59, 0.84);
+    border-color: rgba(148, 163, 184, 0.4);
+    color: #cbd5e1;
+}
+
+/* Multi-Game Center Stage (Big Two / Dou Dizhu / Cheat) */
+.multi-table-center {
+    position: absolute;
+    top: 44%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    max-width: min(86vw, 540px);
+    pointer-events: none;
+}
+
+.multi-center-header {
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.84);
+    border: 1px solid rgba(244, 206, 106, 0.45);
+    color: #fde68a;
+    font-size: 12.5px;
+    font-weight: 800;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.multi-played-cards-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: nowrap;
+}
+
+.multi-center-card {
+    position: relative !important;
+    width: 62px !important;
+    height: 90px !important;
+    margin-left: -20px;
+    pointer-events: none;
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45) !important;
+}
+
+.multi-center-card:first-child {
+    margin-left: 0;
+}
+
+.multi-center-card.reveal-mini {
+    width: 50px !important;
+    height: 72px !important;
+    margin-left: -10px;
+}
+
+.multi-center-card.bluff-card-mark {
+    outline: 2.5px solid #ef4444;
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.7) !important;
+}
+
+.multi-center-callout {
+    padding: 12px 18px;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(244, 206, 106, 0.38);
+    text-align: center;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.center-callout-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: #fef3c7;
+}
+
+.center-callout-sub {
+    margin-top: 3px;
+    font-size: 12px;
+    color: rgba(226, 232, 240, 0.86);
+}
+
+/* Cheat / Liar's Deck Center Stage */
+.cheat-center-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+
+.cheat-pile-display {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 16px;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.86);
+    border: 1px solid rgba(244, 206, 106, 0.45);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.cheat-back-stack {
+    display: flex;
+    align-items: center;
+}
+
+.cheat-back-card {
+    display: inline-flex;
+    margin-left: -18px;
+}
+
+.cheat-back-card:first-child {
+    margin-left: 0;
+}
+
+.cheat-back-svg {
+    width: 38px;
+    height: 54px;
+    display: block;
+    filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+}
+
+.cheat-claim-info {
+    text-align: left;
+}
+
+.cheat-claim-main {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #f8fafc;
+}
+
+.cheat-rank-pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 6px;
+    background: #f59e0b;
+    color: #111827;
+    font-weight: 900;
+}
+
+.cheat-pile-meta {
+    margin-top: 3px;
+    font-size: 11.5px;
+    color: #cbd5e1;
+}
+
+.cheat-final-alert {
+    margin-top: 4px;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #fca5a5;
+}
+
+.cheat-reveal-banner {
+    padding: 10px 14px;
+    border-radius: 14px;
+    text-align: center;
+    border: 1.5px solid rgba(255, 255, 255, 0.25);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.cheat-reveal-banner.bluff-caught {
+    background: linear-gradient(135deg, rgba(6, 78, 59, 0.92), rgba(15, 23, 42, 0.92));
+    border-color: #34d399;
+}
+
+.cheat-reveal-banner.truth-proven {
+    background: linear-gradient(135deg, rgba(127, 29, 29, 0.92), rgba(15, 23, 42, 0.92));
+    border-color: #f87171;
+}
+
+.cheat-reveal-title {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #fffbeb;
+}
+
+.cheat-reveal-sub {
+    margin: 3px 0 7px;
+    font-size: 11.5px;
+    color: #e2e8f0;
+}
+
+/* Multi-Game Action Bar (Docked cleanly above #my-hand) */
+.multi-action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 7px 10px;
+    border-radius: 14px;
+    background: rgba(10, 22, 18, 0.88);
+    border: 1px solid rgba(244, 206, 106, 0.42);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+    max-width: min(95vw, 680px);
+    z-index: 65;
+}
+
+.multi-bar-label {
+    font-size: 12px;
+    font-weight: 800;
+    color: #fde68a;
+}
+
+.multi-combo-preview {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(244, 206, 106, 0.2);
+    border: 1px solid rgba(244, 206, 106, 0.55);
+    color: #fef08a;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.multi-primary-btn,
+.multi-secondary-btn,
+.multi-danger-btn,
+.multi-hint-btn,
+.multi-ghost-btn,
+.multi-bid-btn,
+.multi-pill-btn {
+    padding: 6px 12px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.multi-primary-btn {
+    background: linear-gradient(135deg, #16a34a, #0d9488);
+    color: #ffffff;
+    border-color: rgba(110, 231, 183, 0.55);
+}
+
+.multi-primary-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.multi-secondary-btn {
+    background: rgba(51, 65, 85, 0.9);
+    color: #f1f5f9;
+    border-color: rgba(148, 163, 184, 0.4);
+}
+
+.multi-danger-btn {
+    background: linear-gradient(135deg, #dc2626, #b91c1c);
+    color: #ffffff;
+    border-color: #fca5a5;
+    box-shadow: 0 0 14px rgba(220, 38, 38, 0.45);
+}
+
+.multi-hint-btn {
+    background: linear-gradient(135deg, #d97706, #b45309);
+    color: #fffbeb;
+    border-color: rgba(253, 224, 71, 0.55);
+}
+
+.multi-ghost-btn {
+    background: rgba(255, 255, 255, 0.08);
+    color: #cbd5e1;
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.multi-bid-btn {
+    min-width: 34px;
+    padding: 5px 8px;
+    background: rgba(30, 41, 59, 0.92);
+    color: #f8fafc;
+    border-color: rgba(244, 206, 106, 0.45);
+}
+
+.multi-bid-btn:hover:not(:disabled) {
+    background: rgba(244, 206, 106, 0.28);
+    color: #fffbeb;
+}
+
+.multi-bid-btn.bid-nil {
+    background: linear-gradient(135deg, rgba(124, 58, 237, 0.85), rgba(79, 70, 229, 0.85));
+    border-color: #c4b5fd;
+}
+
+.multi-bid-btn.forbidden {
+    opacity: 0.35;
+    text-decoration: line-through;
+    border-color: #ef4444;
+    color: #fca5a5;
+    cursor: not-allowed;
+}
+
+.multi-pill-btn {
+    background: rgba(255, 255, 255, 0.08);
+    color: #f8fafc;
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+.multi-pill-btn.active {
+    background: linear-gradient(135deg, rgba(220, 38, 38, 0.88), rgba(217, 119, 6, 0.88));
+    border-color: #fde047;
+    color: #fffbeb;
+}
+
+.cheat-rank-picker {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.cheat-rank-btn {
+    min-width: 28px;
+    padding: 4px 7px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(30, 41, 59, 0.88);
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.cheat-rank-btn.active {
+    background: #f59e0b;
+    border-color: #fef08a;
+    color: #111827;
+}
+
+/* Seat Mode Badges (Bid / Won / Landlord / Pass / Exposed) */
+.seat-mode-badge {
+    margin-top: 3px;
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.seat-mode-badge.badge-info {
+    background: rgba(30, 58, 138, 0.85);
+    border: 1px solid rgba(96, 165, 250, 0.55);
+    color: #dbeafe;
+}
+
+.seat-mode-badge.badge-ok {
+    background: rgba(6, 95, 70, 0.9);
+    border: 1px solid #34d399;
+    color: #d1fae5;
+}
+
+.seat-mode-badge.badge-warn,
+.seat-mode-badge.badge-gold {
+    background: linear-gradient(135deg, rgba(180, 83, 9, 0.92), rgba(217, 119, 6, 0.9));
+    border: 1px solid #fde047;
+    color: #fffbeb;
+}
+
+.seat-mode-badge.badge-danger {
+    background: rgba(153, 27, 27, 0.92);
+    border: 1px solid #f87171;
+    color: #fee2e2;
+}
+
+.seat-mode-badge.badge-muted {
+    background: rgba(51, 65, 85, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #cbd5e1;
+}
+
+/* Joker Card Styling */
+.card.joker-red {
+    background: linear-gradient(180deg, #7f1224, #3a0812) !important;
+    color: #ffe8a3 !important;
+    border-color: #eab308 !important;
+}
+
+.card.joker-black {
+    background: linear-gradient(180deg, #1e293b, #0b1120) !important;
+    color: #e2e8f0 !important;
+    border-color: #94a3b8 !important;
+}
+
+.card.joker-red .corner-rank,
+.card.joker-black .corner-rank {
+    font-size: 11px !important;
+    letter-spacing: -0.04em;
+}
+
+@media (max-width: 600px) {
+    .game-mode-pill {
+        padding: 5px 8px;
+        font-size: 11.5px;
+    }
+
+    .multi-action-bar {
+        padding: 5px 7px;
+        gap: 4px;
+        margin-bottom: 5px;
+    }
+
+    .multi-primary-btn,
+    .multi-secondary-btn,
+    .multi-danger-btn,
+    .multi-hint-btn,
+    .multi-ghost-btn,
+    .multi-bid-btn,
+    .multi-pill-btn {
+        padding: 5px 8px;
+        font-size: 11.5px;
+    }
+
+    .multi-center-card {
+        width: 48px !important;
+        height: 70px !important;
+        margin-left: -16px;
+    }
+
+    .cheat-pile-display {
+        padding: 8px 10px;
+        gap: 10px;
+    }
+
+    .cheat-back-svg {
+        width: 30px;
+        height: 44px;
+    }
+
+    .rules-guide-modal-card {
+        padding: 14px 12px !important;
+    }
+
+    .rules-tab-btn {
+        padding: 5px 8px;
+        font-size: 11.5px;
+    }
+}
